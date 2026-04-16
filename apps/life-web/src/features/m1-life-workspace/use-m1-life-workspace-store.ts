@@ -3,6 +3,8 @@ import type {
   LifePersona,
   LifeRecord,
   LifeSelfModel,
+  ProactiveInteractionTaskRecord,
+  TemporarySessionMessage,
   TemporarySessionRecord,
   UpdateLifeRecordInput,
   WorkspaceRecord,
@@ -18,15 +20,21 @@ import type {
   RelationshipEventRecord,
   RelationshipStateRecord,
 } from '@digital-life-capsule/life-relationship'
+import type { M1ArkAssistantStreamResult } from './m1-ark-client'
 
 import {
   appendMessagesToTemporarySession,
   buildTemporarySessionDigest,
   createLifeWorkspaceBundle,
+  createTemporaryAssistantReplyGroup,
   createTemporarySessionMessage,
   createTemporarySessionRecord,
+  createTimestamp,
+  parseProactiveInteractionTaskRecord,
   replaceTemporarySessionMessage,
+  replaceTemporarySessionMessageWithMessages,
   resolveNextLifePersonaState,
+  splitTemporaryAssistantReplyContent,
   updateLifeRecord,
   updateTemporarySessionDigest,
 } from '@digital-life-capsule/life-core'
@@ -48,8 +56,18 @@ import {
 import { defineStore } from 'pinia'
 import { computed, shallowRef } from 'vue'
 
-import { streamM1ArkAssistantReply } from './m1-ark-client'
+import {
+  streamM1ArkAssistantReply,
+  streamM1ArkProactiveReply,
+} from './m1-ark-client'
 import { createM1LocalRepos } from './m1-localforage-repos'
+import {
+  evaluateDueProactiveTask,
+  maybeCreateMemoryFollowUpTask,
+  maybeCreateScheduledCheckInTask,
+  maybeCreateSessionReopenTask,
+  sortProactiveTasksByNextRunAt,
+} from './m1-proactive-scheduler'
 
 const repos = createM1LocalRepos()
 
@@ -64,50 +82,14 @@ interface CreateManualLifeInput {
 type CreateMemoryInput = Omit<CreatePrivateMemoryEntryInput, 'lifeId'>
 type IdentifierKey<T extends Record<string, unknown>> = keyof T & string
 
-/**
- * 对带创建时间的记录做稳定升序排序。
- *
- * Use when:
- * - 需要让本地持久化记录在页面里稳定展示
- *
- * Expects:
- * - `createdAt` 为可比较的 ISO 时间字符串
- *
- * Returns:
- * - 新的升序数组，不会修改原数组
- */
 function sortByCreatedAt<T extends { createdAt: string }>(records: T[]): T[] {
   return [...records].sort((left, right) => left.createdAt.localeCompare(right.createdAt))
 }
 
-/**
- * 将会话按最后更新时间倒序排列。
- *
- * Use when:
- * - 侧边栏需要优先展示最近活跃会话
- *
- * Expects:
- * - `updatedAt` 为可比较的 ISO 时间字符串
- *
- * Returns:
- * - 新的倒序数组
- */
 function sortSessionsByUpdatedAt(records: TemporarySessionRecord[]): TemporarySessionRecord[] {
   return [...records].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
 }
 
-/**
- * 以标识字段为准插入或覆盖记录。
- *
- * Use when:
- * - 仓储写入成功后同步更新本地 Pinia 状态
- *
- * Expects:
- * - `identifierKey` 指向记录中的唯一键
- *
- * Returns:
- * - 包含最新记录的新数组
- */
 function upsertRecord<T extends Record<K, string>, K extends IdentifierKey<T>>(
   records: T[],
   identifierKey: K,
@@ -124,18 +106,6 @@ function upsertRecord<T extends Record<K, string>, K extends IdentifierKey<T>>(
   return nextRecords
 }
 
-/**
- * 批量合并记忆条目。
- *
- * Use when:
- * - 需要把召回回写和会话提炼结果同步回 store
- *
- * Expects:
- * - `entryId` 为稳定唯一标识
- *
- * Returns:
- * - 去重后的最新记忆数组
- */
 function upsertMemoryEntries(
   records: PrivateMemoryEntry[],
   nextRecords: PrivateMemoryEntry[],
@@ -146,18 +116,6 @@ function upsertMemoryEntries(
   )
 }
 
-/**
- * 依据 `entryId` 去重记忆条目。
- *
- * Use when:
- * - 多路写回结果需要合并成单次批量 upsert
- *
- * Expects:
- * - `entryId` 为稳定唯一标识
- *
- * Returns:
- * - 去重后的记忆数组
- */
 function dedupeMemoryEntriesById(records: PrivateMemoryEntry[]): PrivateMemoryEntry[] {
   return records.reduce<PrivateMemoryEntry[]>(
     (currentRecords, nextRecord) => upsertRecord(currentRecords, 'entryId', nextRecord),
@@ -165,18 +123,6 @@ function dedupeMemoryEntriesById(records: PrivateMemoryEntry[]): PrivateMemoryEn
   )
 }
 
-/**
- * 统一提取异常文案。
- *
- * Use when:
- * - 页面层需要展示失败原因
- *
- * Expects:
- * - 任意异常对象
- *
- * Returns:
- * - 可直接展示给用户的错误文本
- */
 function resolveErrorMessage(error: unknown): string {
   if (error instanceof Error) {
     return error.message
@@ -185,22 +131,7 @@ function resolveErrorMessage(error: unknown): string {
   return String(error)
 }
 
-/**
- * 为本轮记忆召回构造查询文本。
- *
- * Use when:
- * - 让召回同时参考当前输入与最近几条会话上下文
- *
- * Expects:
- * - `session` 已经包含了当前用户输入之前的消息上下文
- *
- * Returns:
- * - 用于粗排召回的查询文本
- */
-function buildRecallQuery(
-  currentInput: string,
-  session: TemporarySessionRecord,
-): string {
+function buildRecallQuery(currentInput: string, session: TemporarySessionRecord): string {
   const recentContext = session.messages
     .filter(message => message.role !== 'system')
     .slice(-4)
@@ -210,40 +141,48 @@ function buildRecallQuery(
   return [...recentContext, currentInput.trim()].join('\n')
 }
 
-/**
- * 构造默认会话标题。
- *
- * Use when:
- * - 创建新会话时需要给侧边栏一个稳定、易理解的标题
- *
- * Expects:
- * - `sessionCount` 为当前生命已有会话数量
- *
- * Returns:
- * - 形如“某生命 的会话 1”的标题
- */
 function buildTemporarySessionTitle(displayName: string, sessionCount: number): string {
   return `${displayName} 的会话 ${sessionCount + 1}`
 }
 
-/**
- * M1 / P2.5 单生命工作台状态仓。
- *
- * Use when:
- * - 驱动单生命创建、AIRI 导入、临时会话、人格配置和结构化记忆闭环
- * - 为 P2.5 的 ChatGPT 式会话工作台提供单一数据源
- *
- * Expects:
- * - 本地仓储接口已可读写 life / workspace / session / memory
- *
- * Returns:
- * - 可供页面层和特性组件直接消费的响应式状态与动作
- */
+function resolveAssistantReplyText(messages: TemporarySessionMessage[]): string {
+  return messages
+    .map(message => message.content.trim())
+    .filter(Boolean)
+    .join('\n\n')
+}
+
+function buildFinalAssistantReplyMessages(
+  placeholderMessage: TemporarySessionMessage,
+  assistantReplyContent: string,
+  streamStatus: TemporarySessionMessage['streamStatus'] = 'completed',
+): TemporarySessionMessage[] {
+  const slicePlan = splitTemporaryAssistantReplyContent(assistantReplyContent)
+  const normalizedSlicePlan = slicePlan.length > 0
+    ? slicePlan
+    : [{ content: assistantReplyContent.trim(), sliceType: 'text' as const }]
+
+  return createTemporaryAssistantReplyGroup({
+    deliverySource: placeholderMessage.deliverySource,
+    groupId: placeholderMessage.groupId,
+    slices: normalizedSlicePlan,
+    sourceTaskId: placeholderMessage.sourceTaskId,
+    streamStatus,
+  })
+}
+
+function sortProactiveRecordsByUpdatedAt(
+  records: ProactiveInteractionTaskRecord[],
+): ProactiveInteractionTaskRecord[] {
+  return [...records].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+}
+
 export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
   const lifeRecords = shallowRef<LifeRecord[]>([])
   const workspaceRecords = shallowRef<WorkspaceRecord[]>([])
   const sessionRecords = shallowRef<TemporarySessionRecord[]>([])
   const memoryEntries = shallowRef<PrivateMemoryEntry[]>([])
+  const proactiveTaskRecords = shallowRef<ProactiveInteractionTaskRecord[]>([])
   const relationshipStateRecords = shallowRef<RelationshipStateRecord[]>([])
   const relationshipEventRecords = shallowRef<RelationshipEventRecord[]>([])
 
@@ -257,6 +196,10 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
   const isRequestingReply = shallowRef(false)
   const statusMessage = shallowRef('尚未加载单生命工作台。')
   const errorMessage = shallowRef<string | null>(null)
+  const lastAssistantStreamResult = shallowRef<M1ArkAssistantStreamResult | null>(null)
+  const proactiveSchedulerLastTickAt = shallowRef<string | null>(null)
+
+  let proactiveSchedulerTimer: number | null = null
 
   const selectedLife = computed(() =>
     lifeRecords.value.find(record => record.lifeId === selectedLifeId.value) ?? null,
@@ -324,6 +267,16 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
     selectedLifeSessions.value.find(record => record.sessionId === activeSessionId.value) ?? null,
   )
 
+  const selectedLifeProactiveTasks = computed(() => {
+    if (!selectedLifeId.value) {
+      return []
+    }
+
+    return sortProactiveRecordsByUpdatedAt(
+      proactiveTaskRecords.value.filter(record => record.lifeId === selectedLifeId.value),
+    )
+  })
+
   function clearMessages() {
     errorMessage.value = null
   }
@@ -331,6 +284,380 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
   function setActionError(failureStatus: string, error: unknown) {
     errorMessage.value = resolveErrorMessage(error)
     statusMessage.value = failureStatus
+  }
+
+  function setLifeRecord(record: LifeRecord) {
+    lifeRecords.value = sortByCreatedAt(upsertRecord(lifeRecords.value, 'lifeId', record))
+  }
+
+  function setWorkspaceRecord(record: WorkspaceRecord) {
+    workspaceRecords.value = sortByCreatedAt(upsertRecord(workspaceRecords.value, 'workspaceId', record))
+  }
+
+  function setSessionRecord(record: TemporarySessionRecord) {
+    sessionRecords.value = sortSessionsByUpdatedAt(upsertRecord(sessionRecords.value, 'sessionId', record))
+  }
+
+  function setRelationshipStateRecord(record: RelationshipStateRecord) {
+    relationshipStateRecords.value = sortByCreatedAt(
+      upsertRecord(relationshipStateRecords.value, 'relationshipStateId', record),
+    )
+  }
+
+  function setProactiveTaskRecord(record: ProactiveInteractionTaskRecord) {
+    proactiveTaskRecords.value = sortProactiveRecordsByUpdatedAt(
+      upsertRecord(proactiveTaskRecords.value, 'taskId', record),
+    )
+  }
+
+  function resolveLifeSessions(lifeId: string): TemporarySessionRecord[] {
+    return sortSessionsByUpdatedAt(sessionRecords.value.filter(record => record.lifeId === lifeId))
+  }
+
+  function resolveLifeWorkspace(lifeId: string): WorkspaceRecord | null {
+    return workspaceRecords.value.find(record => record.lifeId === lifeId) ?? null
+  }
+
+  async function upsertProactiveTaskRecord(record: ProactiveInteractionTaskRecord) {
+    await repos.proactiveTaskRepo.upsert(record)
+    setProactiveTaskRecord(record)
+  }
+
+  async function removeProactiveTasks(taskIds: string[]) {
+    if (taskIds.length === 0) {
+      return
+    }
+
+    await Promise.all(taskIds.map(taskId => repos.proactiveTaskRepo.remove(taskId)))
+    proactiveTaskRecords.value = proactiveTaskRecords.value.filter(
+      record => !taskIds.includes(record.taskId),
+    )
+  }
+
+  async function clearPendingProactiveTasksForLife(lifeId: string) {
+    const staleTaskIds = proactiveTaskRecords.value
+      .filter(record =>
+        record.lifeId === lifeId
+        && (record.status === 'queued' || record.status === 'ready' || record.status === 'running'),
+      )
+      .map(record => record.taskId)
+
+    await removeProactiveTasks(staleTaskIds)
+  }
+
+  async function createTemporarySessionForLife(life: LifeRecord): Promise<TemporarySessionRecord> {
+    const workspace = resolveLifeWorkspace(life.lifeId)
+
+    if (!workspace) {
+      throw new Error(`未找到 ${life.displayName} 对应的工作空间。`)
+    }
+
+    const nextSession = appendMessagesToTemporarySession(
+      createTemporarySessionRecord({
+        workspaceId: workspace.workspaceId,
+        lifeId: life.lifeId,
+        title: buildTemporarySessionTitle(life.displayName, resolveLifeSessions(life.lifeId).length),
+      }),
+      [
+        createTemporarySessionMessage({
+          role: 'system',
+          content: [
+            `你正在查看“${life.displayName}”的单生命会话。`,
+            '当前阶段通过真实模型验证独立工作空间、人格档案、私有记忆和单生命对话链路。',
+          ].join('\n'),
+        }),
+      ],
+    )
+
+    await repos.sessionRepo.upsert(nextSession)
+    setSessionRecord(nextSession)
+    return nextSession
+  }
+
+  async function ensureTemporarySessionForLife(
+    life: LifeRecord,
+    preferredSessionId?: string | null,
+  ): Promise<TemporarySessionRecord> {
+    if (preferredSessionId) {
+      const preferredSession = sessionRecords.value.find(record => record.sessionId === preferredSessionId)
+
+      if (preferredSession) {
+        return preferredSession
+      }
+    }
+
+    return resolveLifeSessions(life.lifeId)[0] ?? createTemporarySessionForLife(life)
+  }
+
+  async function syncDerivedProactiveTasksForLife(
+    life: LifeRecord,
+    now: Date = new Date(),
+  ) {
+    const pendingTasks: ProactiveInteractionTaskRecord[] = []
+    const currentTasks = () => [...proactiveTaskRecords.value, ...pendingTasks]
+    const lifeSessions = resolveLifeSessions(life.lifeId)
+    const sessionId = lifeSessions[0]?.sessionId ?? null
+    const lifeMemoryEntries = memoryEntries.value.filter(entry => entry.lifeId === life.lifeId)
+
+    const sessionReopenTask = maybeCreateSessionReopenTask({
+      existingTasks: currentTasks(),
+      life,
+      now,
+      sessionId,
+      sessions: lifeSessions,
+    })
+
+    if (sessionReopenTask) {
+      pendingTasks.push(sessionReopenTask)
+      await upsertProactiveTaskRecord(sessionReopenTask)
+    }
+
+    const memoryFollowUpTask = maybeCreateMemoryFollowUpTask({
+      existingTasks: currentTasks(),
+      life,
+      memoryEntries: lifeMemoryEntries,
+      now,
+      sessionId,
+    })
+
+    if (memoryFollowUpTask) {
+      pendingTasks.push(memoryFollowUpTask)
+      await upsertProactiveTaskRecord(memoryFollowUpTask)
+    }
+
+    const scheduledCheckInTask = maybeCreateScheduledCheckInTask({
+      existingTasks: currentTasks(),
+      life,
+      now,
+      sessionId,
+      sessions: lifeSessions,
+    })
+
+    if (scheduledCheckInTask) {
+      await upsertProactiveTaskRecord(scheduledCheckInTask)
+    }
+  }
+
+  async function syncDerivedProactiveTasksForAllLives(now: Date = new Date()) {
+    for (const life of lifeRecords.value) {
+      await syncDerivedProactiveTasksForLife(life, now)
+    }
+  }
+
+  async function deliverReadyProactiveTask(task: ProactiveInteractionTaskRecord) {
+    const targetLife = lifeRecords.value.find(record => record.lifeId === task.lifeId)
+
+    if (!targetLife) {
+      await removeProactiveTasks([task.taskId])
+      return
+    }
+
+    const baseSession = await ensureTemporarySessionForLife(targetLife, task.sessionId ?? null)
+    const runningTask = parseProactiveInteractionTaskRecord({
+      ...task,
+      attempts: task.attempts + 1,
+      lastError: undefined,
+      sessionId: baseSession.sessionId,
+      status: 'running',
+      updatedAt: createTimestamp(),
+    })
+
+    await upsertProactiveTaskRecord(runningTask)
+
+    const streamingAssistantMessage = createTemporarySessionMessage({
+      role: 'assistant',
+      content: '...',
+      deliverySource: runningTask.source,
+      sourceTaskId: runningTask.taskId,
+      streamStatus: 'streaming',
+    })
+    let streamingSession = appendMessagesToTemporarySession(baseSession, [streamingAssistantMessage])
+
+    await repos.sessionRepo.upsert(streamingSession)
+    setSessionRecord(streamingSession)
+
+    if (selectedLifeId.value === targetLife.lifeId) {
+      activeSessionId.value = streamingSession.sessionId
+    }
+
+    isRequestingReply.value = true
+    lastAssistantStreamResult.value = null
+    statusMessage.value = `正在为 ${targetLife.displayName} 投递一条主动消息。`
+
+    try {
+      const streamResult = await streamM1ArkProactiveReply({
+        life: targetLife,
+        memoryEntries: memoryEntries.value.filter(entry => entry.lifeId === targetLife.lifeId),
+        relationshipEvents: relationshipEventRecords.value.filter(
+          record => record.lifeId === targetLife.lifeId,
+        ),
+        relationshipState: relationshipStateRecords.value.find(
+          record => record.lifeId === targetLife.lifeId,
+        ) ?? null,
+        session: baseSession,
+        task: runningTask,
+        onDelta(partialContent) {
+          streamingSession = replaceTemporarySessionMessage(streamingSession, {
+            ...streamingAssistantMessage,
+            content: partialContent || '...',
+            streamStatus: 'streaming',
+          })
+          setSessionRecord(streamingSession)
+        },
+      })
+
+      lastAssistantStreamResult.value = streamResult
+      const finalizedAssistantMessages = buildFinalAssistantReplyMessages(
+        streamingAssistantMessage,
+        streamResult.content,
+        streamResult.status,
+      )
+      const finalizedSession = replaceTemporarySessionMessageWithMessages(
+        streamingSession,
+        streamingAssistantMessage.messageId,
+        finalizedAssistantMessages,
+      )
+      const nextSession = updateTemporarySessionDigest(
+        finalizedSession,
+        buildTemporarySessionDigest(finalizedSession, {
+          recentWindowSize: 8,
+        }),
+      )
+
+      await repos.sessionRepo.upsert(nextSession)
+      setSessionRecord(nextSession)
+
+      if (selectedLifeId.value === targetLife.lifeId) {
+        activeSessionId.value = nextSession.sessionId
+      }
+
+      if (streamResult.status === 'interrupted') {
+        const failedTask = parseProactiveInteractionTaskRecord({
+          ...runningTask,
+          lastError: streamResult.interruptionReason ?? '主动消息流式投递中断。',
+          status: 'failed',
+          updatedAt: createTimestamp(),
+        })
+
+        await upsertProactiveTaskRecord(failedTask)
+        statusMessage.value = `为 ${targetLife.displayName} 的主动消息投递中断，已保留部分内容。`
+        return
+      }
+
+      const completedTask = parseProactiveInteractionTaskRecord({
+        ...runningTask,
+        completedAt: createTimestamp(),
+        status: 'completed',
+        updatedAt: createTimestamp(),
+      })
+
+      await upsertProactiveTaskRecord(completedTask)
+      statusMessage.value = `已为 ${targetLife.displayName} 投递一条主动消息。`
+    }
+    catch (error) {
+      const partialAssistantMessage = streamingSession.messages.find(
+        message => message.messageId === streamingAssistantMessage.messageId,
+      )
+
+      if (partialAssistantMessage?.content.trim() && partialAssistantMessage.content !== '...') {
+        const interruptedSession = replaceTemporarySessionMessage(streamingSession, {
+          ...partialAssistantMessage,
+          streamStatus: 'interrupted',
+        })
+
+        await repos.sessionRepo.upsert(interruptedSession)
+        setSessionRecord(interruptedSession)
+      }
+      else {
+        const revertedSession = replaceTemporarySessionMessageWithMessages(
+          streamingSession,
+          streamingAssistantMessage.messageId,
+          [],
+        )
+        await repos.sessionRepo.upsert(revertedSession)
+        setSessionRecord(revertedSession)
+      }
+
+      const failedTask = parseProactiveInteractionTaskRecord({
+        ...runningTask,
+        lastError: resolveErrorMessage(error),
+        status: 'failed',
+        updatedAt: createTimestamp(),
+      })
+
+      await upsertProactiveTaskRecord(failedTask)
+      setActionError(`主动消息投递失败，${targetLife.displayName} 的会话已保留。`, error)
+    }
+    finally {
+      isRequestingReply.value = false
+    }
+  }
+
+  async function runProactiveSchedulerTick() {
+    proactiveSchedulerLastTickAt.value = createTimestamp()
+    const now = new Date(proactiveSchedulerLastTickAt.value)
+
+    const readyTask = sortProactiveTasksByNextRunAt(
+      proactiveTaskRecords.value.filter(record => record.status === 'ready'),
+    )[0] ?? null
+
+    if (readyTask) {
+      if (!isRequestingReply.value) {
+        await deliverReadyProactiveTask(readyTask)
+      }
+      return
+    }
+
+    await syncDerivedProactiveTasksForAllLives(now)
+
+    const dueTask = sortProactiveTasksByNextRunAt(
+      proactiveTaskRecords.value.filter(record => record.status === 'queued'),
+    ).find(record => record.nextRunAt.localeCompare(proactiveSchedulerLastTickAt.value!) <= 0)
+
+    if (!dueTask) {
+      return
+    }
+
+    const targetLife = lifeRecords.value.find(record => record.lifeId === dueTask.lifeId)
+
+    if (!targetLife) {
+      await removeProactiveTasks([dueTask.taskId])
+      return
+    }
+
+    const decision = evaluateDueProactiveTask(dueTask, {
+      allLifeTasks: proactiveTaskRecords.value.filter(record => record.lifeId === dueTask.lifeId),
+      life: targetLife,
+      now,
+      relationshipState: relationshipStateRecords.value.find(
+        record => record.lifeId === dueTask.lifeId,
+      ) ?? null,
+    })
+
+    if (decision.decision === 'skip') {
+      return
+    }
+
+    await upsertProactiveTaskRecord(decision.task)
+
+    if (decision.decision === 'ready') {
+      if (isRequestingReply.value) {
+        statusMessage.value = `已为 ${targetLife.displayName} 准备一条主动消息，等待当前请求结束后投递。`
+        return
+      }
+
+      await deliverReadyProactiveTask(decision.task)
+    }
+  }
+
+  function startProactiveScheduler() {
+    if (proactiveSchedulerTimer) {
+      return
+    }
+
+    proactiveSchedulerTimer = window.setInterval(() => {
+      void runProactiveSchedulerTick()
+    }, 30 * 1000)
   }
 
   async function hydrate() {
@@ -341,6 +668,7 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
     try {
       const [
         nextLifeRecords,
+        nextProactiveTaskRecords,
         nextWorkspaceRecords,
         nextSessionRecords,
         nextMemoryEntries,
@@ -348,6 +676,7 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
         nextRelationshipEventRecords,
       ] = await Promise.all([
         repos.lifeRepo.getAll(),
+        repos.proactiveTaskRepo.getAll(),
         repos.workspaceRepo.getAll(),
         repos.sessionRepo.getAll(),
         repos.privateMemoryRepo.getAll(),
@@ -356,24 +685,28 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
       ])
 
       lifeRecords.value = sortByCreatedAt(nextLifeRecords)
+      proactiveTaskRecords.value = sortProactiveRecordsByUpdatedAt(nextProactiveTaskRecords)
       workspaceRecords.value = sortByCreatedAt(nextWorkspaceRecords)
       sessionRecords.value = sortSessionsByUpdatedAt(nextSessionRecords)
       memoryEntries.value = sortByCreatedAt(nextMemoryEntries)
       relationshipStateRecords.value = sortByCreatedAt(nextRelationshipStateRecords)
       relationshipEventRecords.value = sortRelationshipEventsByCreatedAt(nextRelationshipEventRecords)
 
-      if (!selectedLifeId.value && lifeRecords.value[0]) {
-        selectedLifeId.value = lifeRecords.value[0].lifeId
+      if (!selectedLifeId.value || !lifeRecords.value.some(record => record.lifeId === selectedLifeId.value)) {
+        selectedLifeId.value = lifeRecords.value[0]?.lifeId ?? null
       }
 
-      const latestSession = selectedLifeId.value
-        ? sessionRecords.value.find(record => record.lifeId === selectedLifeId.value) ?? null
+      activeSessionId.value = selectedLifeId.value
+        ? resolveLifeSessions(selectedLifeId.value)[0]?.sessionId ?? null
         : null
 
-      activeSessionId.value = latestSession?.sessionId ?? null
       statusMessage.value = lifeRecords.value.length > 0
         ? '本地生命与会话记录已恢复。'
         : '当前还没有生命记录，可以先创建生命或导入 AIRI 基础档案。'
+
+      await syncDerivedProactiveTasksForAllLives(new Date())
+      startProactiveScheduler()
+      await runProactiveSchedulerTick()
     }
     catch (error) {
       errorMessage.value = resolveErrorMessage(error)
@@ -386,11 +719,17 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
 
   function selectLife(lifeId: string) {
     selectedLifeId.value = lifeId
-    activeSessionId.value = selectedLifeSessions.value[0]?.sessionId ?? null
+    activeSessionId.value = resolveLifeSessions(lifeId)[0]?.sessionId ?? null
     latestRecallCandidates.value = []
     latestRecallQuery.value = ''
     statusMessage.value = '已切换当前生命。'
     errorMessage.value = null
+
+    const nextLife = lifeRecords.value.find(record => record.lifeId === lifeId)
+    if (nextLife) {
+      void syncDerivedProactiveTasksForLife(nextLife)
+      void runProactiveSchedulerTick()
+    }
   }
 
   function selectSession(sessionId: string) {
@@ -409,20 +748,20 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
     }
 
     await repos.sessionRepo.remove(sessionId)
-
     sessionRecords.value = sessionRecords.value.filter(record => record.sessionId !== sessionId)
 
     if (activeSessionId.value === sessionId) {
-      const nextSession = sortSessionsByUpdatedAt(
-        sessionRecords.value.filter(record => record.lifeId === targetSession.lifeId),
-      )[0] ?? null
-
-      activeSessionId.value = nextSession?.sessionId ?? null
+      activeSessionId.value = resolveLifeSessions(targetSession.lifeId)[0]?.sessionId ?? null
     }
 
     latestRecallCandidates.value = []
     latestRecallQuery.value = ''
     statusMessage.value = '已删除临时会话。'
+
+    const targetLife = lifeRecords.value.find(record => record.lifeId === targetSession.lifeId)
+    if (targetLife) {
+      await syncDerivedProactiveTasksForLife(targetLife)
+    }
   }
 
   async function createManualLife(input: CreateManualLifeInput) {
@@ -446,21 +785,16 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
       repos.relationshipStateRepo.upsert(nextRelationshipState),
     ])
 
-    lifeRecords.value = sortByCreatedAt(
-      upsertRecord(lifeRecords.value, 'lifeId', bundle.life),
-    )
-    workspaceRecords.value = sortByCreatedAt(
-      upsertRecord(workspaceRecords.value, 'workspaceId', bundle.workspace),
-    )
-    relationshipStateRecords.value = sortByCreatedAt(
-      upsertRecord(relationshipStateRecords.value, 'relationshipStateId', nextRelationshipState),
-    )
+    setLifeRecord(bundle.life)
+    setWorkspaceRecord(bundle.workspace)
+    setRelationshipStateRecord(nextRelationshipState)
     selectedLifeId.value = bundle.life.lifeId
     latestRecallCandidates.value = []
     latestRecallQuery.value = ''
 
     await startTemporarySession()
-    statusMessage.value = `已创建生命「${bundle.life.displayName}」并进入默认会话。`
+    await syncDerivedProactiveTasksForLife(bundle.life)
+    statusMessage.value = `已创建生命“${bundle.life.displayName}”并进入默认会话。`
   }
 
   async function importAiriBaseProfile(raw: string) {
@@ -482,21 +816,16 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
       repos.relationshipStateRepo.upsert(nextRelationshipState),
     ])
 
-    lifeRecords.value = sortByCreatedAt(
-      upsertRecord(lifeRecords.value, 'lifeId', bundle.life),
-    )
-    workspaceRecords.value = sortByCreatedAt(
-      upsertRecord(workspaceRecords.value, 'workspaceId', bundle.workspace),
-    )
-    relationshipStateRecords.value = sortByCreatedAt(
-      upsertRecord(relationshipStateRecords.value, 'relationshipStateId', nextRelationshipState),
-    )
+    setLifeRecord(bundle.life)
+    setWorkspaceRecord(bundle.workspace)
+    setRelationshipStateRecord(nextRelationshipState)
     selectedLifeId.value = bundle.life.lifeId
     latestRecallCandidates.value = []
     latestRecallQuery.value = ''
 
     await startTemporarySession()
-    statusMessage.value = `已导入 AIRI 档案并进入「${bundle.life.displayName}」的默认会话。`
+    await syncDerivedProactiveTasksForLife(bundle.life)
+    statusMessage.value = `已导入 AIRI 基础档案，并进入“${bundle.life.displayName}”的默认会话。`
   }
 
   async function updateSelectedLifeProfile(input: UpdateLifeRecordInput) {
@@ -509,11 +838,8 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
     const nextLifeRecord = updateLifeRecord(selectedLife.value, input)
 
     await repos.lifeRepo.upsert(nextLifeRecord)
-
-    lifeRecords.value = sortByCreatedAt(
-      upsertRecord(lifeRecords.value, 'lifeId', nextLifeRecord),
-    )
-    statusMessage.value = `已更新「${nextLifeRecord.displayName}」的人格档案。`
+    setLifeRecord(nextLifeRecord)
+    statusMessage.value = `已更新“${nextLifeRecord.displayName}”的人格档案。`
   }
 
   async function addPrivateMemory(input: CreateMemoryInput) {
@@ -536,40 +862,18 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
 
     await repos.privateMemoryRepo.append(nextEntry)
     memoryEntries.value = sortByCreatedAt([...memoryEntries.value, nextEntry])
-    statusMessage.value = `已向「${selectedLife.value.displayName}」写入一条${nextEntry.kind}记忆。`
+    await syncDerivedProactiveTasksForLife(selectedLife.value)
+    statusMessage.value = `已向“${selectedLife.value.displayName}”写入一条 ${nextEntry.kind} 记忆。`
   }
 
   async function startTemporarySession() {
     clearMessages()
 
-    if (!selectedLife.value || !selectedWorkspace.value) {
-      throw new Error('请先准备好生命与工作空间，再开启会话。')
+    if (!selectedLife.value) {
+      throw new Error('请先准备好生命，再开启会话。')
     }
 
-    const nextSession = appendMessagesToTemporarySession(
-      createTemporarySessionRecord({
-        workspaceId: selectedWorkspace.value.workspaceId,
-        lifeId: selectedLife.value.lifeId,
-        title: buildTemporarySessionTitle(
-          selectedLife.value.displayName,
-          selectedLifeSessions.value.length,
-        ),
-      }),
-      [
-        createTemporarySessionMessage({
-          role: 'system',
-          content: [
-            `你正在查看「${selectedLife.value.displayName}」的单生命会话。`,
-            '当前阶段通过真实模型验证独立工作空间、人格档案、私有记忆和单生命对话链路。',
-          ].join('\n'),
-        }),
-      ],
-    )
-
-    await repos.sessionRepo.upsert(nextSession)
-    sessionRecords.value = sortSessionsByUpdatedAt(
-      upsertRecord(sessionRecords.value, 'sessionId', nextSession),
-    )
+    const nextSession = await createTemporarySessionForLife(selectedLife.value)
     activeSessionId.value = nextSession.sessionId
     statusMessage.value = '已打开新的会话。'
   }
@@ -591,6 +895,8 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
       throw new Error('当前会话尚未准备完成，请稍后重试。')
     }
 
+    await clearPendingProactiveTasksForLife(selectedLife.value.lifeId)
+
     const userMessage = createTemporarySessionMessage({
       role: 'user',
       content: content.trim(),
@@ -603,7 +909,7 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
         recentWindowSize: 8,
       }),
     )
-    const recallReferenceAt = new Date().toISOString()
+    const recallReferenceAt = createTimestamp()
     const recallQuery = buildRecallQuery(content, sessionForRequest)
     const recallCandidates = selectPrivateMemoryRecallCandidates(
       selectedLifeMemoryEntries.value,
@@ -622,13 +928,14 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
     latestRecallQuery.value = recallQuery
 
     await repos.sessionRepo.upsert(sessionForRequest)
-    sessionRecords.value = sortSessionsByUpdatedAt(
-      upsertRecord(sessionRecords.value, 'sessionId', sessionForRequest),
-    )
+    setSessionRecord(sessionForRequest)
     activeSessionId.value = sessionForRequest.sessionId
 
     isRequestingReply.value = true
-    statusMessage.value = `正在请求「${selectedLife.value.displayName}」的模型回复。`
+    lastAssistantStreamResult.value = null
+    let streamingAssistantMessage: TemporarySessionMessage | null = null
+    let streamingSession = sessionForRequest
+    statusMessage.value = `正在请求 ${selectedLife.value.displayName} 的模型回复。`
 
     try {
       const nextPersonaState = resolveNextLifePersonaState(selectedLife.value, userMessage.content)
@@ -636,19 +943,18 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
         personaState: nextPersonaState,
       })
 
-      const streamingAssistantMessage = createTemporarySessionMessage({
+      streamingAssistantMessage = createTemporarySessionMessage({
         role: 'assistant',
         content: '...',
+        streamStatus: 'streaming',
       })
-      let streamingSession = appendMessagesToTemporarySession(sessionForRequest, [
+      streamingSession = appendMessagesToTemporarySession(sessionForRequest, [
         streamingAssistantMessage,
       ])
-      sessionRecords.value = sortSessionsByUpdatedAt(
-        upsertRecord(sessionRecords.value, 'sessionId', streamingSession),
-      )
+      setSessionRecord(streamingSession)
       activeSessionId.value = streamingSession.sessionId
 
-      const assistantReplyContent = await streamM1ArkAssistantReply({
+      const streamResult = await streamM1ArkAssistantReply({
         life: lifeRecordForReply,
         memoryEntries: selectedLifeMemoryEntries.value,
         recalledMemoryEntries,
@@ -656,28 +962,56 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
         relationshipState: currentRelationshipState,
         session: sessionForRequest,
         onDelta(partialContent) {
+          if (!streamingAssistantMessage) {
+            return
+          }
+
           streamingSession = replaceTemporarySessionMessage(streamingSession, {
             ...streamingAssistantMessage,
             content: partialContent || '...',
+            streamStatus: 'streaming',
           })
-          sessionRecords.value = sortSessionsByUpdatedAt(
-            upsertRecord(sessionRecords.value, 'sessionId', streamingSession),
-          )
+          setSessionRecord(streamingSession)
           activeSessionId.value = streamingSession.sessionId
         },
       })
-      const assistantMessage = {
-        ...streamingAssistantMessage,
-        content: assistantReplyContent,
+
+      lastAssistantStreamResult.value = streamResult
+      const finalizedAssistantMessages = buildFinalAssistantReplyMessages(
+        streamingAssistantMessage!,
+        streamResult.content,
+        streamResult.status,
+      )
+      const finalizedSession = replaceTemporarySessionMessageWithMessages(
+        streamingSession,
+        streamingAssistantMessage!.messageId,
+        finalizedAssistantMessages,
+      )
+      const nextSession = updateTemporarySessionDigest(
+        finalizedSession,
+        buildTemporarySessionDigest(finalizedSession, {
+          recentWindowSize: 8,
+        }),
+      )
+
+      if (streamResult.status === 'interrupted') {
+        await repos.sessionRepo.upsert(nextSession)
+        setSessionRecord(nextSession)
+        activeSessionId.value = nextSession.sessionId
+        statusMessage.value = '模型流式输出中断，已保留已生成内容，并记录尾部状态等待后续诊断。'
+        return
       }
 
+      const assistantReplyText = resolveAssistantReplyText(finalizedAssistantMessages)
       const recalledEntriesWithTracking = recordPrivateMemoryRecall(
         recalledMemoryEntries,
         recallReferenceAt,
       )
       const inferredRelationshipEvent = inferRelationshipEventFromTurn({
-        assistantReply: assistantMessage.content,
+        assistantReply: assistantReplyText,
+        currentState: currentRelationshipState,
         lifeId: lifeRecordForReply.lifeId,
+        recentEvents: currentRelationshipEvents,
         sourceSessionId: sessionAfterUserMessage.sessionId,
         userMessage: userMessage.content,
       })
@@ -686,7 +1020,7 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
         : currentRelationshipState
 
       const refinedMemoryResult = refineSessionMemories({
-        assistantReply: assistantMessage.content,
+        assistantReply: assistantReplyText,
         existingEntries: upsertMemoryEntries(
           selectedLifeMemoryEntries.value,
           recalledEntriesWithTracking,
@@ -703,14 +1037,6 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
         ...refinedMemoryResult.mergedEntries,
       ])
 
-      const finalizedSession = replaceTemporarySessionMessage(streamingSession, assistantMessage)
-      const nextSession = updateTemporarySessionDigest(
-        finalizedSession,
-        buildTemporarySessionDigest(finalizedSession, {
-          recentWindowSize: 8,
-        }),
-      )
-
       await Promise.all([
         repos.lifeRepo.upsert(lifeRecordForReply),
         repos.sessionRepo.upsert(nextSession),
@@ -721,51 +1047,46 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
         ...memoryWritebacks.map(entry => repos.privateMemoryRepo.upsert(entry)),
       ])
 
-      lifeRecords.value = sortByCreatedAt(
-        upsertRecord(lifeRecords.value, 'lifeId', lifeRecordForReply),
-      )
-      sessionRecords.value = sortSessionsByUpdatedAt(
-        upsertRecord(sessionRecords.value, 'sessionId', nextSession),
-      )
+      setLifeRecord(lifeRecordForReply)
+      setSessionRecord(nextSession)
       memoryEntries.value = sortByCreatedAt(
         upsertMemoryEntries(memoryEntries.value, memoryWritebacks),
       )
-      relationshipStateRecords.value = sortByCreatedAt(
-        upsertRecord(
-          relationshipStateRecords.value,
-          'relationshipStateId',
-          nextRelationshipState,
-        ),
-      )
+      setRelationshipStateRecord(nextRelationshipState)
       if (inferredRelationshipEvent) {
         relationshipEventRecords.value = sortRelationshipEventsByCreatedAt([
           inferredRelationshipEvent,
           ...relationshipEventRecords.value,
         ])
       }
+
       activeSessionId.value = nextSession.sessionId
+      await syncDerivedProactiveTasksForLife(lifeRecordForReply)
       statusMessage.value = [
-        `已完成与「${selectedLife.value.displayName}」的一轮对话。`,
+        `已完成与“${lifeRecordForReply.displayName}”的一轮对话。`,
         `回写 ${recalledEntriesWithTracking.length} 条召回记忆，`,
         `新增 ${refinedMemoryResult.createdEntries.length} 条提炼记忆，`,
         `合并 ${refinedMemoryResult.mergedEntries.length} 条已有记忆。`,
       ].join('')
     }
     catch (error) {
-      const latestSession = sessionRecords.value.find(
-        currentSession => currentSession.sessionId === sessionAfterUserMessage.sessionId,
-      )
+      if (streamingAssistantMessage) {
+        const partialAssistantMessage = streamingSession.messages.find(
+          message => message.messageId === streamingAssistantMessage!.messageId,
+        )
 
-      if (latestSession?.messages.at(-1)?.role === 'assistant') {
-        const latestAssistantMessage = latestSession.messages.at(-1)
+        if (partialAssistantMessage?.content.trim() && partialAssistantMessage.content !== '...') {
+          const interruptedSession = replaceTemporarySessionMessage(streamingSession, {
+            ...partialAssistantMessage,
+            streamStatus: 'interrupted',
+          })
 
-        if (latestAssistantMessage?.content.trim() && latestAssistantMessage.content !== '...') {
-          await repos.sessionRepo.upsert(latestSession)
+          await repos.sessionRepo.upsert(interruptedSession)
+          setSessionRecord(interruptedSession)
+          activeSessionId.value = interruptedSession.sessionId
         }
         else {
-          sessionRecords.value = sortSessionsByUpdatedAt(
-            upsertRecord(sessionRecords.value, 'sessionId', sessionAfterUserMessage),
-          )
+          setSessionRecord(sessionAfterUserMessage)
           activeSessionId.value = sessionAfterUserMessage.sessionId
         }
       }
@@ -782,25 +1103,29 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
     activeSessionId,
     addPrivateMemory,
     createManualLife,
+    deleteTemporarySession,
     errorMessage,
     hydrate,
     importAiriBaseProfile,
     isHydrating,
     isRequestingReply,
+    lastAssistantStreamResult,
     lifeRecords,
     latestRecallCandidates,
     latestRecallQuery,
     memoryEntries,
+    proactiveSchedulerLastTickAt,
+    proactiveTaskRecords,
     selectedLife,
     selectedLifeId,
     selectedLifeMemoryEntries,
     selectedLifeMemoryProfile,
     selectedLifeMemoryTimeline,
+    selectedLifeProactiveTasks,
     selectedLifeRelationshipEvents,
     selectedLifeRelationshipState,
     selectedLifeSessions,
     selectedWorkspace,
-    deleteTemporarySession,
     selectLife,
     selectSession,
     sendTemporaryMessage,

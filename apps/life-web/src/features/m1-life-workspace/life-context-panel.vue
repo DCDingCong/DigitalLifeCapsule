@@ -1,21 +1,36 @@
 <script setup lang="ts">
-import type { LifeRecord, WorkspaceRecord } from '@digital-life-capsule/life-core'
+import type { LifeRecord, ProactiveInteractionTaskRecord, WorkspaceRecord } from '@digital-life-capsule/life-core'
 import type { LifeMemoryProfile, MemoryRecallCandidate } from '@digital-life-capsule/life-memory'
 import type {
   RelationshipEventRecord,
+  RelationshipReplyGuidance,
   RelationshipStage,
+  RelationshipStageExplanation,
   RelationshipStateRecord,
 } from '@digital-life-capsule/life-relationship'
+import type { M1ArkAssistantStreamResult } from './m1-ark-client'
 
+import {
+  describeRelationshipEventImpact,
+  explainRelationshipStage,
+  resolveRelationshipReplyGuidance,
+} from '@digital-life-capsule/life-relationship'
 import { computed, shallowRef } from 'vue'
 
+import {
+  resolveProactiveTaskStatusLabel,
+  resolveProactiveTriggerLabel,
+} from './m1-proactive-scheduler'
 import { formatPersonaStateLabel } from './persona-state-display'
 
 type ContextTab = 'memory' | 'overview' | 'persona'
 
 interface Props {
   errorMessage?: null | string
+  lastAssistantStreamResult?: M1ArkAssistantStreamResult | null
   memoryProfile: LifeMemoryProfile | null
+  proactiveSchedulerLastTickAt?: null | string
+  proactiveTasks?: ProactiveInteractionTaskRecord[]
   recallCandidates?: MemoryRecallCandidate[]
   recallQuery?: string
   relationshipEvents?: RelationshipEventRecord[]
@@ -27,6 +42,9 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   errorMessage: null,
+  lastAssistantStreamResult: null,
+  proactiveSchedulerLastTickAt: null,
+  proactiveTasks: () => [],
   recallCandidates: () => [],
   recallQuery: '',
   relationshipEvents: () => [],
@@ -59,7 +77,14 @@ const relationshipStageLabels: Record<RelationshipStage, string> = {
 const currentTraits = computed(() => props.selectedLife?.persona.coreTraits.slice(0, 3) ?? [])
 const currentAnchors = computed(() => props.selectedLife?.persona.valueAnchors.slice(0, 3) ?? [])
 const visibleRecallCandidates = computed(() => props.recallCandidates.slice(0, 3))
+const visibleProactiveTasks = computed(() => props.proactiveTasks.slice(0, 3))
 const recentRelationshipEvents = computed(() => props.relationshipEvents.slice(0, 3))
+const relationshipStageExplanation = computed<RelationshipStageExplanation>(() =>
+  explainRelationshipStage(props.relationshipState, props.relationshipEvents),
+)
+const relationshipReplyGuidance = computed<RelationshipReplyGuidance>(() =>
+  resolveRelationshipReplyGuidance(props.relationshipState, props.relationshipEvents),
+)
 const relationshipStageLabel = computed(() => {
   if (!props.relationshipState) {
     return '建立中'
@@ -67,6 +92,24 @@ const relationshipStageLabel = computed(() => {
 
   return relationshipStageLabels[props.relationshipState.stage]
 })
+
+function formatTimestamp(value: null | string | undefined): string {
+  if (!value) {
+    return '暂无'
+  }
+
+  return new Date(value).toLocaleString('zh-CN', {
+    hour12: false,
+  })
+}
+
+function resolveStreamStatusLabel(result: M1ArkAssistantStreamResult | null): string {
+  if (!result) {
+    return '暂无'
+  }
+
+  return result.status === 'completed' ? '已完成' : '已中断'
+}
 </script>
 
 <template>
@@ -176,8 +219,29 @@ const relationshipStageLabel = computed(() => {
                 v-for="event in recentRelationshipEvents"
                 :key="event.eventId"
               >
-                {{ event.summary }}
+                {{ describeRelationshipEventImpact(event) }} · {{ event.summary }}
               </p>
+            </div>
+            <div :class="['grid gap-1 rounded-4 bg-cyan-100/70 px-3 py-2 text-xs leading-5 text-cyan-950 dark:bg-cyan-950/35 dark:text-cyan-50']">
+              <p :class="['font-medium text-cyan-800 dark:text-cyan-200']">
+                当前阶段原因
+              </p>
+              <p>{{ relationshipStageExplanation.summary }}</p>
+              <p
+                v-for="driver in relationshipStageExplanation.drivers"
+                :key="driver"
+              >
+                {{ driver }}
+              </p>
+            </div>
+            <div :class="['grid gap-1 rounded-4 bg-white/70 px-3 py-2 text-xs leading-5 text-cyan-950 dark:bg-slate-950/40 dark:text-cyan-50']">
+              <p :class="['font-medium text-cyan-800 dark:text-cyan-200']">
+                当前回复策略
+              </p>
+              <p>重点：{{ relationshipReplyGuidance.focus }}</p>
+              <p>语气：{{ relationshipReplyGuidance.tone }}</p>
+              <p>节奏：{{ relationshipReplyGuidance.pacing }}</p>
+              <p>避免：{{ relationshipReplyGuidance.avoid.join('；') }}</p>
             </div>
           </div>
           <p
@@ -186,6 +250,69 @@ const relationshipStageLabel = computed(() => {
           >
             当前关系状态仍在建立中，后续对话会逐步沉淀事件和阶段。
           </p>
+          <div
+            v-if="!relationshipState"
+            :class="['mt-3 grid gap-1 rounded-4 bg-white/70 px-3 py-2 text-xs leading-5 text-cyan-950 dark:bg-slate-950/40 dark:text-cyan-50']"
+          >
+            <p :class="['font-medium text-cyan-800 dark:text-cyan-200']">
+              当前回复策略
+            </p>
+            <p>重点：{{ relationshipReplyGuidance.focus }}</p>
+            <p>阶段原因：{{ relationshipStageExplanation.summary }}</p>
+            <p>语气：{{ relationshipReplyGuidance.tone }}</p>
+            <p>节奏：{{ relationshipReplyGuidance.pacing }}</p>
+            <p>避免：{{ relationshipReplyGuidance.avoid.join('；') }}</p>
+          </div>
+        </article>
+
+        <article :class="['rounded-5 border border-emerald-200 bg-emerald-50 px-4 py-3 dark:border-emerald-900/70 dark:bg-emerald-950/25']">
+          <p :class="['text-xs uppercase tracking-[0.18em] text-emerald-700 dark:text-emerald-300']">
+            主动调度
+          </p>
+          <p :class="['mt-2 text-sm leading-6 text-emerald-900 dark:text-emerald-100']">
+            {{ visibleProactiveTasks.length > 0 ? `当前生命有 ${visibleProactiveTasks.length} 条主动调度任务。` : '当前还没有待处理的主动调度任务。' }}
+          </p>
+          <p :class="['mt-1 text-xs leading-5 text-emerald-800 dark:text-emerald-200']">
+            最近调度检查：{{ formatTimestamp(proactiveSchedulerLastTickAt) }}
+          </p>
+          <div
+            v-if="visibleProactiveTasks.length > 0"
+            :class="['mt-3 grid gap-2']"
+          >
+            <article
+              v-for="task in visibleProactiveTasks"
+              :key="task.taskId"
+              :class="['rounded-4 bg-white/75 px-3 py-2 text-xs leading-5 text-emerald-950 dark:bg-slate-950/40 dark:text-emerald-50']"
+            >
+              <p :class="['font-medium text-emerald-800 dark:text-emerald-200']">
+                {{ resolveProactiveTaskStatusLabel(task.status) }} / {{ resolveProactiveTriggerLabel(task.trigger) }}
+              </p>
+              <p>优先级：{{ task.urgency }}</p>
+              <p>下次检查：{{ formatTimestamp(task.nextRunAt) }}</p>
+              <p>原因：{{ task.reason }}</p>
+              <p v-if="task.lastPolicyDecision">
+                策略判断：{{ task.lastPolicyDecision }}
+              </p>
+            </article>
+          </div>
+        </article>
+
+        <article :class="['rounded-5 border border-sky-200 bg-sky-50 px-4 py-3 dark:border-sky-900/70 dark:bg-sky-950/25']">
+          <p :class="['text-xs uppercase tracking-[0.18em] text-sky-700 dark:text-sky-300']">
+            流式尾部
+          </p>
+          <p :class="['mt-2 text-sm leading-6 text-sky-900 dark:text-sky-100']">
+            最近一次流式结果：{{ resolveStreamStatusLabel(lastAssistantStreamResult) }}
+          </p>
+          <div
+            v-if="lastAssistantStreamResult"
+            :class="['mt-3 grid gap-1 rounded-4 bg-white/75 px-3 py-2 text-xs leading-5 text-sky-950 dark:bg-slate-950/40 dark:text-sky-50']"
+          >
+            <p>完成信号：{{ lastAssistantStreamResult.receivedDoneSignal ? '已收到' : '未收到' }}</p>
+            <p>结束原因：{{ lastAssistantStreamResult.finishReason || lastAssistantStreamResult.interruptionReason || '暂无' }}</p>
+            <p>最后事件：{{ formatTimestamp(lastAssistantStreamResult.lastEventAt) }}</p>
+            <p>尾部快照：{{ lastAssistantStreamResult.tailSnapshot || '暂无' }}</p>
+          </div>
         </article>
 
         <article :class="['rounded-5 border border-amber-200 bg-amber-50 px-4 py-3 dark:border-amber-900/70 dark:bg-amber-950/25']">

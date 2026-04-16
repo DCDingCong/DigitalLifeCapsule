@@ -28,13 +28,16 @@ const {
   errorMessage,
   isHydrating,
   isRequestingReply,
+  lastAssistantStreamResult,
   lifeRecords,
   latestRecallCandidates,
   latestRecallQuery,
+  proactiveSchedulerLastTickAt,
   selectedLife,
   selectedLifeId,
   selectedLifeMemoryEntries,
   selectedLifeMemoryProfile,
+  selectedLifeProactiveTasks,
   selectedLifeMemoryTimeline,
   selectedLifeRelationshipEvents,
   selectedLifeRelationshipState,
@@ -205,6 +208,9 @@ onMounted(() => {
         <LifeContextPanel
           :error-message="errorMessage"
           :memory-profile="selectedLifeMemoryProfile"
+          :last-assistant-stream-result="lastAssistantStreamResult"
+          :proactive-scheduler-last-tick-at="proactiveSchedulerLastTickAt"
+          :proactive-tasks="selectedLifeProactiveTasks"
           :recall-candidates="latestRecallCandidates"
           :recall-query="latestRecallQuery"
           :relationship-events="selectedLifeRelationshipEvents"

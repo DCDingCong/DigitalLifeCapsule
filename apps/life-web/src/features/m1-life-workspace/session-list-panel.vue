@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import type { TemporarySessionRecord } from '@digital-life-capsule/life-core'
+import type {
+  TemporarySessionMessage,
+  TemporarySessionRecord,
+} from '@digital-life-capsule/life-core'
 
 import { computed, shallowRef } from 'vue'
 
@@ -24,12 +27,64 @@ const openedMenuSessionId = shallowRef<string | null>(null)
 
 const visibleLifeName = computed(() => props.selectedLifeName || '未命名生命')
 
+function resolveMessagePreviewText(message: TemporarySessionMessage): string {
+  if (message.content.trim()) {
+    return message.content.trim()
+  }
+
+  if (message.streamStatus === 'streaming') {
+    return '生成中...'
+  }
+
+  if (message.streamStatus === 'interrupted') {
+    return '回复已中断'
+  }
+
+  if (message.streamStatus === 'failed') {
+    return '回复生成失败'
+  }
+
+  return ''
+}
+
+function resolveAssistantGroupPreview(
+  session: TemporarySessionRecord,
+  targetMessage: TemporarySessionMessage,
+): string {
+  const groupId = targetMessage.groupId ?? targetMessage.messageId
+  const groupMessages = session.messages.filter(message =>
+    message.role === 'assistant' && (message.groupId ?? message.messageId) === groupId,
+  )
+  const previewText = groupMessages
+    .map(resolveMessagePreviewText)
+    .filter(Boolean)
+    .join(' ')
+
+  if (groupMessages.some(message => message.streamStatus === 'interrupted')) {
+    return `未完成：${previewText}`.trim()
+  }
+
+  if (groupMessages.some(message => message.streamStatus === 'failed')) {
+    return `失败：${previewText}`.trim()
+  }
+
+  return previewText
+}
+
 function resolveSessionPreview(session: TemporarySessionRecord) {
   const latestVisibleMessage = [...session.messages]
     .reverse()
-    .find(message => message.role !== 'system' && message.content.trim().length > 0)
+    .find(message => message.role !== 'system')
 
-  return latestVisibleMessage?.content.trim() || '点击开始一场新的对话。'
+  if (!latestVisibleMessage) {
+    return '点击开始一场新的对话。'
+  }
+
+  if (latestVisibleMessage.role === 'assistant') {
+    return resolveAssistantGroupPreview(session, latestVisibleMessage) || '点击开始一场新的对话。'
+  }
+
+  return resolveMessagePreviewText(latestVisibleMessage) || '点击开始一场新的对话。'
 }
 
 function toggleSessionMenu(sessionId: string) {
@@ -101,7 +156,7 @@ function handleDelete(sessionId: string) {
                 type="button"
                 @click.stop="toggleSessionMenu(session.sessionId)"
               >
-                ︙
+                ⋯
               </button>
 
               <div

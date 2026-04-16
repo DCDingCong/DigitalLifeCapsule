@@ -2,8 +2,11 @@ import type { InferOutput } from 'valibot'
 
 import {
   array,
+  integer,
   minLength,
+  minValue,
   nullable,
+  number,
   object,
   optional,
   parse,
@@ -81,10 +84,29 @@ export const WorkspaceRecordSchema = object({
   updatedAt: NonEmptyStringSchema,
 })
 
+export const TemporarySessionMessageSliceTypeSchema = picklist(['text', 'reflection', 'suggestion'])
+export const TemporarySessionMessageStreamStatusSchema = picklist([
+  'streaming',
+  'completed',
+  'interrupted',
+  'failed',
+])
+export const TemporarySessionMessageDeliverySourceSchema = picklist([
+  'proactive',
+  'scheduled',
+  'follow-up',
+])
+
 export const TemporarySessionMessageSchema = object({
   messageId: NonEmptyStringSchema,
   role: picklist(['system', 'user', 'assistant']),
   content: NonEmptyStringSchema,
+  groupId: optional(NonEmptyStringSchema),
+  sliceIndex: optional(pipe(number(), integer(), minValue(0))),
+  sliceType: optional(TemporarySessionMessageSliceTypeSchema),
+  streamStatus: optional(TemporarySessionMessageStreamStatusSchema),
+  deliverySource: optional(TemporarySessionMessageDeliverySourceSchema),
+  sourceTaskId: optional(NonEmptyStringSchema),
   createdAt: NonEmptyStringSchema,
 })
 
@@ -108,6 +130,56 @@ export const TemporarySessionRecordSchema = object({
   createdAt: NonEmptyStringSchema,
   updatedAt: NonEmptyStringSchema,
   closedAt: optional(NonEmptyStringSchema),
+})
+
+export const ProactiveInteractionTaskTriggerSchema = picklist([
+  'session-reopen',
+  'memory-follow-up',
+  'scheduled-check-in',
+  'cold-start',
+])
+
+export const ProactiveInteractionTaskSourceSchema = picklist([
+  'proactive',
+  'scheduled',
+  'follow-up',
+])
+
+export const ProactiveInteractionTaskStatusSchema = picklist([
+  'queued',
+  'ready',
+  'running',
+  'completed',
+  'cancelled',
+  'failed',
+])
+
+export const ProactiveInteractionTaskUrgencySchema = picklist([
+  'low',
+  'medium',
+  'high',
+])
+
+export const ProactiveInteractionTaskRecordSchema = object({
+  taskId: NonEmptyStringSchema,
+  lifeId: NonEmptyStringSchema,
+  sessionId: optional(NonEmptyStringSchema),
+  status: ProactiveInteractionTaskStatusSchema,
+  trigger: ProactiveInteractionTaskTriggerSchema,
+  source: ProactiveInteractionTaskSourceSchema,
+  urgency: ProactiveInteractionTaskUrgencySchema,
+  reason: NonEmptyStringSchema,
+  dedupeKey: optional(NonEmptyStringSchema),
+  nextRunAt: NonEmptyStringSchema,
+  attempts: pipe(number(), integer(), minValue(0)),
+  maxAttempts: pipe(number(), integer(), minValue(1)),
+  lastError: optional(string()),
+  lastPolicyDecision: optional(string()),
+  lastPolicyCheckAt: optional(NonEmptyStringSchema),
+  readyAt: optional(NonEmptyStringSchema),
+  completedAt: optional(NonEmptyStringSchema),
+  createdAt: NonEmptyStringSchema,
+  updatedAt: NonEmptyStringSchema,
 })
 
 /**
@@ -134,6 +206,13 @@ export type LifeIdentity = InferOutput<typeof LifeIdentitySchema>
 export type LifePersona = InferOutput<typeof LifePersonaSchema>
 export type LifeSelfModel = InferOutput<typeof LifeSelfModelSchema>
 export type LifePersonaState = InferOutput<typeof LifePersonaStateSchema>
+export type TemporarySessionMessageSliceType = InferOutput<typeof TemporarySessionMessageSliceTypeSchema>
+export type TemporarySessionMessageStreamStatus = InferOutput<typeof TemporarySessionMessageStreamStatusSchema>
+export type TemporarySessionMessageDeliverySource = InferOutput<typeof TemporarySessionMessageDeliverySourceSchema>
+export type ProactiveInteractionTaskTrigger = InferOutput<typeof ProactiveInteractionTaskTriggerSchema>
+export type ProactiveInteractionTaskSource = InferOutput<typeof ProactiveInteractionTaskSourceSchema>
+export type ProactiveInteractionTaskStatus = InferOutput<typeof ProactiveInteractionTaskStatusSchema>
+export type ProactiveInteractionTaskUrgency = InferOutput<typeof ProactiveInteractionTaskUrgencySchema>
 
 /**
  * 数字生命的最小记录对象。
@@ -180,6 +259,7 @@ export type WorkspaceRecord = InferOutput<typeof WorkspaceRecordSchema>
  */
 export type TemporarySessionMessage = InferOutput<typeof TemporarySessionMessageSchema>
 export type TemporarySessionDigest = InferOutput<typeof TemporarySessionDigestSchema>
+export type ProactiveInteractionTaskRecord = InferOutput<typeof ProactiveInteractionTaskRecordSchema>
 
 /**
  * 临时会话记录对象。
@@ -363,6 +443,38 @@ export interface SelectTemporarySessionContextMessagesOptions {
 export interface CreateTemporarySessionMessageInput {
   role: TemporarySessionMessage['role']
   content: string
+  deliverySource?: TemporarySessionMessageDeliverySource
+  groupId?: string
+  sliceIndex?: number
+  sliceType?: TemporarySessionMessageSliceType
+  sourceTaskId?: string
+  streamStatus?: TemporarySessionMessageStreamStatus
+}
+
+export interface CreateTemporaryAssistantReplySliceInput {
+  content: string
+  sliceType?: TemporarySessionMessageSliceType
+}
+
+export interface CreateTemporaryAssistantReplyGroupInput {
+  deliverySource?: TemporarySessionMessageDeliverySource
+  groupId?: string
+  slices: CreateTemporaryAssistantReplySliceInput[]
+  sourceTaskId?: string
+  streamStatus?: TemporarySessionMessageStreamStatus
+}
+
+export interface CreateProactiveInteractionTaskInput {
+  dedupeKey?: string
+  lifeId: string
+  reason: string
+  trigger: ProactiveInteractionTaskTrigger
+  source: ProactiveInteractionTaskSource
+  urgency?: ProactiveInteractionTaskUrgency
+  nextRunAt?: string
+  maxAttempts?: number
+  sessionId?: string
+  taskId?: string
 }
 
 /**
@@ -438,6 +550,14 @@ export interface TemporarySessionRepo {
   listByLifeId: (lifeId: string) => Promise<TemporarySessionRecord[]>
   remove: (sessionId: string) => Promise<void>
   upsert: (record: TemporarySessionRecord) => Promise<void>
+}
+
+export interface ProactiveInteractionTaskRepo {
+  getAll: () => Promise<ProactiveInteractionTaskRecord[]>
+  getById: (taskId: string) => Promise<ProactiveInteractionTaskRecord | null>
+  listByLifeId: (lifeId: string) => Promise<ProactiveInteractionTaskRecord[]>
+  remove: (taskId: string) => Promise<void>
+  upsert: (record: ProactiveInteractionTaskRecord) => Promise<void>
 }
 
 /**
@@ -606,6 +726,10 @@ export function parseTemporarySessionRecord(input: unknown): TemporarySessionRec
   return parse(TemporarySessionRecordSchema, input)
 }
 
+export function parseProactiveInteractionTaskRecord(input: unknown): ProactiveInteractionTaskRecord {
+  return parse(ProactiveInteractionTaskRecordSchema, input)
+}
+
 /**
  * 创建单生命最小记录对象。
  *
@@ -746,12 +870,166 @@ export function createLifeWorkspaceBundle(input: CreateLifeRecordInput): LifeWor
  * - 完整的 `TemporarySessionMessage`
  */
 export function createTemporarySessionMessage(input: CreateTemporarySessionMessageInput): TemporarySessionMessage {
+  const isAssistantMessage = input.role === 'assistant'
+
   return parse(TemporarySessionMessageSchema, {
     messageId: crypto.randomUUID(),
     role: input.role,
     content: input.content,
+    groupId: isAssistantMessage ? (input.groupId ?? crypto.randomUUID()) : undefined,
+    sliceIndex: isAssistantMessage ? (input.sliceIndex ?? 0) : undefined,
+    sliceType: isAssistantMessage ? (input.sliceType ?? 'text') : undefined,
+    deliverySource: isAssistantMessage ? input.deliverySource : undefined,
+    sourceTaskId: isAssistantMessage ? input.sourceTaskId : undefined,
+    streamStatus: isAssistantMessage ? (input.streamStatus ?? 'completed') : undefined,
     createdAt: createTimestamp(),
   })
+}
+
+export function createTemporaryAssistantReplyGroup(
+  input: CreateTemporaryAssistantReplyGroupInput,
+): TemporarySessionMessage[] {
+  const slices = input.slices
+    .map(slice => ({
+      content: slice.content.trim(),
+      sliceType: slice.sliceType ?? 'text',
+    }))
+    .filter(slice => slice.content.length > 0)
+    .slice(0, 3)
+
+  if (slices.length === 0) {
+    throw new Error('Assistant reply group requires at least one non-empty slice.')
+  }
+
+  const groupId = input.groupId ?? crypto.randomUUID()
+  const streamStatus = input.streamStatus ?? 'completed'
+
+  return slices.map((slice, sliceIndex) => createTemporarySessionMessage({
+    role: 'assistant',
+    content: slice.content,
+    deliverySource: input.deliverySource,
+    groupId,
+    sliceIndex,
+    sliceType: slice.sliceType,
+    sourceTaskId: input.sourceTaskId,
+    streamStatus,
+  }))
+}
+
+function normalizeAssistantReplyForSlicing(content: string): string {
+  return content
+    .replace(/\r\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+function splitAssistantReplyIntoSegments(content: string): string[] {
+  const normalizedContent = normalizeAssistantReplyForSlicing(content)
+
+  if (!normalizedContent) {
+    return []
+  }
+
+  const paragraphSegments = normalizedContent
+    .split(/\n\s*\n/g)
+    .map(segment => segment.trim())
+    .filter(Boolean)
+
+  if (paragraphSegments.length > 1) {
+    return paragraphSegments
+  }
+
+  return normalizedContent
+    .split(/(?<=[。！？!?])/u)
+    .map(segment => segment.trim())
+    .filter(Boolean)
+}
+
+function resolveAssistantReplySliceType(
+  segment: string,
+  sliceIndex: number,
+  sliceCount: number,
+): TemporarySessionMessageSliceType {
+  if (sliceCount >= 3) {
+    if (sliceIndex === 1) {
+      return 'reflection'
+    }
+
+    if (sliceIndex === sliceCount - 1) {
+      return 'suggestion'
+    }
+
+    return 'text'
+  }
+
+  if (sliceCount === 2) {
+    return sliceIndex === 0 ? 'reflection' : 'suggestion'
+  }
+
+  if (/可以|试试|不如|建议|要不要|如果你愿意|[?？]/u.test(segment)) {
+    return 'suggestion'
+  }
+
+  if (/我理解|听起来|像是|感觉你|如果我理解得没错|你现在/u.test(segment)) {
+    return 'reflection'
+  }
+
+  return 'text'
+}
+
+export function splitTemporaryAssistantReplyContent(
+  content: string,
+): CreateTemporaryAssistantReplySliceInput[] {
+  const normalizedContent = normalizeAssistantReplyForSlicing(content)
+
+  if (!normalizedContent) {
+    return []
+  }
+
+  if (normalizedContent.length < 70) {
+    return [{ content: normalizedContent, sliceType: 'text' }]
+  }
+
+  const segments = splitAssistantReplyIntoSegments(normalizedContent)
+
+  if (segments.length <= 1) {
+    return [{ content: normalizedContent, sliceType: 'text' }]
+  }
+
+  if (normalizedContent.includes('\n\n') && segments.length <= 3) {
+    return segments.map((segment, sliceIndex, allSegments) => ({
+      content: segment,
+      sliceType: resolveAssistantReplySliceType(segment, sliceIndex, allSegments.length),
+    }))
+  }
+
+  const mergedSlices = segments.reduce<string[]>((currentSlices, segment) => {
+    if (currentSlices.length === 0) {
+      return [segment]
+    }
+
+    const lastSlice = currentSlices.at(-1) ?? ''
+
+    if (currentSlices.length >= 3 || lastSlice.length < 32) {
+      return [
+        ...currentSlices.slice(0, -1),
+        `${lastSlice}${lastSlice.endsWith('\n') ? '' : '\n'}${segment}`.trim(),
+      ]
+    }
+
+    return [...currentSlices, segment]
+  }, [])
+
+  const compactSlices = mergedSlices.slice(0, 3)
+
+  if (compactSlices.length === 1) {
+    return [{ content: compactSlices[0]!, sliceType: 'text' }]
+  }
+
+  return compactSlices.map((segment, sliceIndex, allSegments) => ({
+    content: segment,
+    sliceType: resolveAssistantReplySliceType(segment, sliceIndex, allSegments.length),
+  }))
 }
 
 /**
@@ -1229,6 +1507,51 @@ export function replaceTemporarySessionMessage(
     messages: session.messages.map(message =>
       message.messageId === nextMessage.messageId ? nextMessage : message,
     ),
+    updatedAt: createTimestamp(),
+  })
+}
+
+export function createProactiveInteractionTask(
+  input: CreateProactiveInteractionTaskInput,
+): ProactiveInteractionTaskRecord {
+  const createdAt = createTimestamp()
+
+  return parseProactiveInteractionTaskRecord({
+    taskId: input.taskId ?? crypto.randomUUID(),
+    lifeId: input.lifeId,
+    sessionId: input.sessionId,
+    status: 'queued',
+    trigger: input.trigger,
+    source: input.source,
+    urgency: input.urgency ?? 'medium',
+    reason: input.reason.trim(),
+    dedupeKey: input.dedupeKey?.trim() || undefined,
+    nextRunAt: input.nextRunAt ?? createdAt,
+    attempts: 0,
+    maxAttempts: input.maxAttempts ?? 3,
+    createdAt,
+    updatedAt: createdAt,
+  })
+}
+
+export function replaceTemporarySessionMessageWithMessages(
+  session: TemporarySessionRecord,
+  targetMessageId: string,
+  nextMessages: TemporarySessionMessage[],
+): TemporarySessionRecord {
+  const targetIndex = session.messages.findIndex(message => message.messageId === targetMessageId)
+
+  if (targetIndex < 0) {
+    return session
+  }
+
+  return parseTemporarySessionRecord({
+    ...session,
+    messages: [
+      ...session.messages.slice(0, targetIndex),
+      ...nextMessages,
+      ...session.messages.slice(targetIndex + 1),
+    ],
     updatedAt: createTimestamp(),
   })
 }

@@ -1,5 +1,6 @@
 import type {
   LifeRepo,
+  ProactiveInteractionTaskRepo,
   TemporarySessionRepo,
   WorkspaceRepo,
 } from '@digital-life-capsule/life-core'
@@ -13,6 +14,7 @@ import type {
 
 import {
   parseLifeRecord,
+  parseProactiveInteractionTaskRecord,
   parseTemporarySessionRecord,
   parseWorkspaceRecord,
 } from '@digital-life-capsule/life-core'
@@ -59,6 +61,11 @@ const relationshipEventStorage = localforage.createInstance({
   storeName: 'relationship-event-records',
 })
 
+const proactiveInteractionTaskStorage = localforage.createInstance({
+  name: appStorageName,
+  storeName: 'proactive-interaction-task-records',
+})
+
 /**
  * 从 localforage 实例中读取并校验全部记录。
  *
@@ -96,6 +103,7 @@ async function collectValidatedRecords<T>(
  */
 export interface M1LocalRepos {
   lifeRepo: LifeRepo
+  proactiveTaskRepo: ProactiveInteractionTaskRepo
   workspaceRepo: WorkspaceRepo
   sessionRepo: TemporarySessionRepo
   privateMemoryRepo: PrivateMemoryRepo
@@ -125,6 +133,31 @@ export function createM1LocalRepos(): M1LocalRepos {
       },
       async upsert(record) {
         await lifeRecordStorage.setItem(record.lifeId, record)
+      },
+    },
+    proactiveTaskRepo: {
+      async getAll() {
+        return collectValidatedRecords(
+          proactiveInteractionTaskStorage,
+          parseProactiveInteractionTaskRecord,
+        )
+      },
+      async getById(taskId) {
+        const record = await proactiveInteractionTaskStorage.getItem<unknown>(taskId)
+        return record ? parseProactiveInteractionTaskRecord(record) : null
+      },
+      async listByLifeId(lifeId) {
+        const records = await collectValidatedRecords(
+          proactiveInteractionTaskStorage,
+          parseProactiveInteractionTaskRecord,
+        )
+        return records.filter(record => record.lifeId === lifeId)
+      },
+      async remove(taskId) {
+        await proactiveInteractionTaskStorage.removeItem(taskId)
+      },
+      async upsert(record) {
+        await proactiveInteractionTaskStorage.setItem(record.taskId, record)
       },
     },
     workspaceRepo: {

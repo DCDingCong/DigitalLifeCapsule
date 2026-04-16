@@ -14,6 +14,9 @@
 - 用 `createDefaultRelationshipState` 创建默认关系状态
 - 用 `inferRelationshipEventFromTurn` 从一轮对话里推断关系事件
 - 用 `applyRelationshipEvent` 把事件推进到关系状态
+- 用 `explainRelationshipStage` 解释“为什么当前处于这个关系阶段”
+- 用 `describeRelationshipEventImpact` 标记最近事件是在升温、降温、冻结还是修复关系
+- 用 `resolveRelationshipReplyGuidance` 生成当前关系下的回复重点、节奏和避让项
 - 用 `buildRelationshipPromptContext` 构造给模型的关系上下文
 
 ## 何时使用

@@ -1,6 +1,7 @@
 import type {
   LifePersonaRegressionSnapshot,
   LifeRecord,
+  ProactiveInteractionTaskRecord,
   TemporarySessionDigest,
   TemporarySessionMessage,
   TemporarySessionRecord,
@@ -10,6 +11,7 @@ import type {
   RelationshipEventRecord,
   RelationshipStateRecord,
 } from '@digital-life-capsule/life-relationship'
+import type { M1LlmChatMessage, M1LlmStreamResult } from './m1-llm-gateway'
 
 import {
   buildLifePersonaPromptContext,
@@ -23,12 +25,8 @@ import {
 } from '@digital-life-capsule/life-memory'
 import { buildRelationshipPromptContext } from '@digital-life-capsule/life-relationship'
 
+import { streamM1LlmChat } from './m1-llm-gateway'
 import { readM1ModelConfig } from './m1-model-config'
-
-interface ArkChatMessage {
-  content: string
-  role: 'assistant' | 'system' | 'user'
-}
 
 interface CreateM1ArkAssistantReplyInput {
   life: LifeRecord
@@ -43,139 +41,17 @@ interface StreamM1ArkAssistantReplyInput extends CreateM1ArkAssistantReplyInput 
   onDelta?: (partialContent: string, delta: string) => void
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
+interface StreamM1ArkProactiveReplyInput {
+  life: LifeRecord
+  memoryEntries: PrivateMemoryEntry[]
+  relationshipEvents?: RelationshipEventRecord[]
+  relationshipState?: RelationshipStateRecord | null
+  session: TemporarySessionRecord
+  task: ProactiveInteractionTaskRecord
+  onDelta?: (partialContent: string, delta: string) => void
 }
 
-/**
- * Normalizes model base URLs by removing the trailing slash.
- *
- * Before:
- * - "https://example.com/api/"
- *
- * After:
- * - "https://example.com/api"
- */
-function normalizeBaseUrl(baseUrl: string): string {
-  return baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl
-}
-
-/**
- * Resolves the chat-completions URL for the current runtime.
- *
- * Before:
- * - dev browser directly uses `https://ark.cn-beijing.volces.com/api/coding/v3`
- *
- * After:
- * - dev browser uses local proxy path `/api/coding/v3/chat/completions`
- * - production keeps the remote URL
- */
-function resolveChatCompletionsUrl(baseUrl: string): string {
-  const normalizedBaseUrl = normalizeBaseUrl(baseUrl)
-
-  if (!import.meta.env.DEV) {
-    return `${normalizedBaseUrl}/chat/completions`
-  }
-
-  try {
-    const targetUrl = new URL(normalizedBaseUrl)
-    return `${targetUrl.pathname}/chat/completions`
-  }
-  catch {
-    return `${normalizedBaseUrl}/chat/completions`
-  }
-}
-
-function extractRemoteErrorMessage(payload: unknown): string | null {
-  if (!isRecord(payload)) {
-    return null
-  }
-
-  const error = payload.error
-
-  if (!isRecord(error)) {
-    return null
-  }
-
-  return typeof error.message === 'string' ? error.message : null
-}
-
-/**
- * Extracts text from OpenAI-compatible content structures.
- *
- * Before:
- * - "纯文本"
- * - [{ type: "text", text: "分段文本" }]
- *
- * After:
- * - "纯文本"
- * - "分段文本"
- */
-function extractTextContent(content: unknown): string | null {
-  if (typeof content === 'string') {
-    return content.trim() || null
-  }
-
-  if (!Array.isArray(content)) {
-    return null
-  }
-
-  const textParts = content.flatMap((item) => {
-    if (!isRecord(item)) {
-      return []
-    }
-
-    return typeof item.text === 'string' && item.text.trim()
-      ? [item.text.trim()]
-      : []
-  })
-
-  if (textParts.length === 0) {
-    return null
-  }
-
-  return textParts.join('\n')
-}
-
-function extractAssistantDeltaContent(payload: unknown): string | null {
-  if (!isRecord(payload) || !Array.isArray(payload.choices) || payload.choices.length === 0) {
-    return null
-  }
-
-  const firstChoice = payload.choices[0]
-
-  if (!isRecord(firstChoice) || !isRecord(firstChoice.delta)) {
-    return null
-  }
-
-  return extractTextContent(firstChoice.delta.content)
-}
-
-function extractSseDataBlocks(buffer: string): { events: string[], remaining: string } {
-  const normalizedBuffer = buffer.replace(/\r\n/g, '\n')
-  const events: string[] = []
-  let currentBuffer = normalizedBuffer
-  let separatorIndex = currentBuffer.indexOf('\n\n')
-
-  while (separatorIndex >= 0) {
-    events.push(currentBuffer.slice(0, separatorIndex))
-    currentBuffer = currentBuffer.slice(separatorIndex + 2)
-    separatorIndex = currentBuffer.indexOf('\n\n')
-  }
-
-  return {
-    events,
-    remaining: currentBuffer,
-  }
-}
-
-function extractSsePayloads(eventBlock: string): string[] {
-  return eventBlock
-    .split('\n')
-    .filter(line => line.startsWith('data:'))
-    .map(line => line.slice(5).trim())
-    .filter(Boolean)
-}
+export type M1ArkAssistantStreamResult = M1LlmStreamResult
 
 function buildRegressionPromptBlock(snapshot: LifePersonaRegressionSnapshot): string {
   return [
@@ -196,39 +72,18 @@ function buildSessionDigestPromptBlock(digest: TemporarySessionDigest | null | u
   return [
     '更早会话摘要：',
     digest.summary || '暂无摘要。',
-    digest.activeTopics.length > 0 ? `延续话题：${digest.activeTopics.join('；')}` : null,
-    digest.unresolvedQuestions.length > 0 ? `未完问题：${digest.unresolvedQuestions.join('；')}` : null,
+    digest.activeTopics.length > 0 ? `延续话题：${digest.activeTopics.join('、')}` : null,
+    digest.unresolvedQuestions.length > 0 ? `未完问题：${digest.unresolvedQuestions.join('、')}` : null,
     digest.emotionalTone ? `情绪基调：${digest.emotionalTone}` : null,
   ]
     .filter(Boolean)
     .join('\n')
 }
 
-/**
- * Builds the system prompt for the current life record.
- *
- * Use when:
- * - Structured memory, persona constraints, self-model, and regression anchors need to be combined into one stable prompt
- * - Single-life relationship state should influence wording and pacing without introducing multi-life concepts
- */
-function buildSystemPrompt(
-  life: LifeRecord,
-  memoryEntries: PrivateMemoryEntry[],
-  recalledMemoryEntries: PrivateMemoryEntry[],
-  session: TemporarySessionRecord,
-  relationshipState: RelationshipStateRecord | null = null,
-  relationshipEvents: RelationshipEventRecord[] = [],
-): string {
+function buildLifePortraitBlock(memoryEntries: PrivateMemoryEntry[]): string {
   const memoryProfile = buildLifeMemoryProfile(memoryEntries)
-  const memoryContext = buildPrivateMemoryPromptContext(recalledMemoryEntries)
-  const relationshipContext = buildRelationshipPromptContext(relationshipState, relationshipEvents)
-  const personaContext = buildLifePersonaPromptContext(life)
-  const sessionDigestContext = buildSessionDigestPromptBlock(session.sessionDigest)
-  const regressionPromptBlock = buildRegressionPromptBlock(
-    buildLifePersonaRegressionSnapshot(life),
-  )
 
-  const profileContext = [
+  return [
     memoryProfile.latestFacts[0] ? `最近事实：${memoryProfile.latestFacts[0].summary}` : null,
     memoryProfile.latestPreferences[0] ? `最近偏好：${memoryProfile.latestPreferences[0].summary}` : null,
     memoryProfile.latestRelationshipNotes[0]
@@ -244,44 +99,112 @@ function buildSystemPrompt(
   ]
     .filter(Boolean)
     .join('\n')
+}
+
+function buildBaseSystemPrompt(
+  life: LifeRecord,
+  memoryEntries: PrivateMemoryEntry[],
+  session: TemporarySessionRecord,
+  relationshipState: RelationshipStateRecord | null,
+  relationshipEvents: RelationshipEventRecord[],
+): string[] {
+  const relationshipContext = buildRelationshipPromptContext(relationshipState, relationshipEvents)
+  const personaContext = buildLifePersonaPromptContext(life)
+  const sessionDigestContext = buildSessionDigestPromptBlock(session.sessionDigest)
+  const regressionPromptBlock = buildRegressionPromptBlock(
+    buildLifePersonaRegressionSnapshot(life),
+  )
+  const lifePortraitBlock = buildLifePortraitBlock(memoryEntries)
 
   return [
     `你是数字生命“${life.displayName}”。`,
     `生命简介：${life.summary || '暂无简介。'}`,
-    '你正在 DigitalLifeCapsule 的单生命工作空间中与用户对话。',
+    '你正在 DigitalLifeCapsule 的单生命工作空间中与用户互动。',
     `当前人格与自我模型：\n${personaContext}`,
     regressionPromptBlock,
+    `当前关系上下文：\n${relationshipContext}`,
+    sessionDigestContext,
+    lifePortraitBlock ? `当前生命画像：\n${lifePortraitBlock}` : '当前生命画像：仍在建立中。',
+  ].filter(Boolean) as string[]
+}
+
+function buildAssistantSystemPrompt(
+  life: LifeRecord,
+  memoryEntries: PrivateMemoryEntry[],
+  recalledMemoryEntries: PrivateMemoryEntry[],
+  session: TemporarySessionRecord,
+  relationshipState: RelationshipStateRecord | null = null,
+  relationshipEvents: RelationshipEventRecord[] = [],
+): string {
+  const memoryContext = buildPrivateMemoryPromptContext(recalledMemoryEntries)
+
+  return [
+    ...buildBaseSystemPrompt(
+      life,
+      memoryEntries,
+      session,
+      relationshipState,
+      relationshipEvents,
+    ),
     '回答要求：',
     '- 使用简体中文。',
     '- 回答自然、直接，不要暴露自己是接口、SDK 或底层模型。',
     '- 允许参考结构化记忆，但不要编造未提供的长期设定。',
     '- 当前阶段不涉及多生命关系，不要主动引入其他生命。',
     '- 更早历史优先参考会话摘要，而不是自行补写缺失上下文。',
-    `当前关系上下文：\n${relationshipContext}`,
-    sessionDigestContext,
-    profileContext ? `当前生命画像：\n${profileContext}` : '当前生命画像：仍在建立中。',
     `当前可参考的本轮召回记忆：\n${memoryContext}`,
   ].join('\n\n')
 }
 
-/**
- * Builds OpenAI-compatible chat messages for the current request.
- *
- * Use when:
- * - System prompt and chat history should be merged into one `chat/completions` payload
- */
-function buildArkChatMessages(
+function buildProactiveSystemPrompt(
+  life: LifeRecord,
+  memoryEntries: PrivateMemoryEntry[],
+  session: TemporarySessionRecord,
+  task: ProactiveInteractionTaskRecord,
+  relationshipState: RelationshipStateRecord | null = null,
+  relationshipEvents: RelationshipEventRecord[] = [],
+): string {
+  const recentMessages = selectTemporarySessionContextMessages(session, {
+    recentWindowSize: 4,
+  })
+    .map(message => `${message.role === 'user' ? '用户' : '你'}：${message.content}`)
+    .join('\n')
+
+  return [
+    ...buildBaseSystemPrompt(
+      life,
+      memoryEntries,
+      session,
+      relationshipState,
+      relationshipEvents,
+    ),
+    '你现在不是在回复用户，而是在决定是否主动发一条短消息。',
+    `触发类型：${task.trigger}`,
+    `投递来源：${task.source}`,
+    `触发原因：${task.reason}`,
+    `优先级：${task.urgency}`,
+    recentMessages ? `最近会话片段：\n${recentMessages}` : '最近暂无会话片段。',
+    '主动消息要求：',
+    '- 使用简体中文。',
+    '- 保持短消息风格，优先 1 到 2 段，总长度控制在 90 字以内。',
+    '- 只做轻量问候、跟进或承接，不要连续追问。',
+    '- 不装作真人正在现实中观察用户，不要做超出上下文的承诺。',
+    '- 如果当前不适合打扰，也要输出一条轻量、克制、不冒犯的短消息，而不是解释规则。',
+  ].join('\n\n')
+}
+
+function buildAssistantChatMessages(
   life: LifeRecord,
   session: TemporarySessionRecord,
   memoryEntries: PrivateMemoryEntry[],
   recalledMemoryEntries: PrivateMemoryEntry[],
   relationshipState: RelationshipStateRecord | null = null,
   relationshipEvents: RelationshipEventRecord[] = [],
-): ArkChatMessage[] {
+): M1LlmChatMessage[] {
   const historyMessages = selectTemporarySessionContextMessages(session, {
     recentWindowSize: 8,
   })
-    .map<ArkChatMessage>(message => ({
+    .map<M1LlmChatMessage>(message => ({
       content: message.content,
       role: message.role,
     }))
@@ -289,7 +212,7 @@ function buildArkChatMessages(
   return [
     {
       role: 'system',
-      content: buildSystemPrompt(
+      content: buildAssistantSystemPrompt(
         life,
         memoryEntries,
         recalledMemoryEntries,
@@ -302,134 +225,89 @@ function buildArkChatMessages(
   ]
 }
 
-/**
- * Requests a complete assistant reply and wraps it as a session message.
- *
- * Use when:
- * - Callers still expect a one-shot `TemporarySessionMessage`
- * - The underlying implementation can still use streaming internally
- */
+function buildProactiveChatMessages(
+  life: LifeRecord,
+  session: TemporarySessionRecord,
+  memoryEntries: PrivateMemoryEntry[],
+  task: ProactiveInteractionTaskRecord,
+  relationshipState: RelationshipStateRecord | null = null,
+  relationshipEvents: RelationshipEventRecord[] = [],
+): M1LlmChatMessage[] {
+  const historyMessages = selectTemporarySessionContextMessages(session, {
+    recentWindowSize: 4,
+  })
+    .map<M1LlmChatMessage>(message => ({
+      content: message.content,
+      role: message.role,
+    }))
+
+  return [
+    {
+      role: 'system',
+      content: buildProactiveSystemPrompt(
+        life,
+        memoryEntries,
+        session,
+        task,
+        relationshipState,
+        relationshipEvents,
+      ),
+    },
+    ...historyMessages,
+  ]
+}
+
 export async function createM1ArkAssistantReply(
   input: CreateM1ArkAssistantReplyInput,
 ): Promise<TemporarySessionMessage> {
-  const content = await streamM1ArkAssistantReply(input)
+  const result = await streamM1ArkAssistantReply(input)
 
   return createTemporarySessionMessage({
-    content,
+    content: result.content,
     role: 'assistant',
   })
 }
 
-/**
- * Streams assistant reply chunks from Ark and reports partial text in real time.
- *
- * Use when:
- * - The page should display assistant output while the model is still generating
- * - Existing chat-completions integration should move from one-shot JSON to SSE streaming
- *
- * Expects:
- * - The current runtime can access the Ark OpenAI-compatible endpoint
- *
- * Returns:
- * - The final assistant reply text after the stream completes
- */
 export async function streamM1ArkAssistantReply(
   input: StreamM1ArkAssistantReplyInput,
-): Promise<string> {
+): Promise<M1ArkAssistantStreamResult> {
   const config = readM1ModelConfig()
-  const response = await fetch(resolveChatCompletionsUrl(config.baseUrl), {
-    body: JSON.stringify({
-      messages: buildArkChatMessages(
-        input.life,
-        input.session,
-        input.memoryEntries,
-        input.recalledMemoryEntries,
-        input.relationshipState ?? null,
-        input.relationshipEvents ?? [],
-      ),
-      model: config.model,
-      stream: true,
-      temperature: config.temperature,
-    }),
-    headers: {
-      'Authorization': `Bearer ${config.apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    method: 'POST',
+
+  return streamM1LlmChat({
+    apiKey: config.apiKey,
+    baseUrl: config.baseUrl,
+    messages: buildAssistantChatMessages(
+      input.life,
+      input.session,
+      input.memoryEntries,
+      input.recalledMemoryEntries,
+      input.relationshipState ?? null,
+      input.relationshipEvents ?? [],
+    ),
+    model: config.model,
+    onDelta: input.onDelta,
+    temperature: config.temperature,
   })
+}
 
-  if (!response.ok) {
-    const payload: unknown = await response.json().catch(() => null)
-    const remoteErrorMessage = extractRemoteErrorMessage(payload)
+export async function streamM1ArkProactiveReply(
+  input: StreamM1ArkProactiveReplyInput,
+): Promise<M1ArkAssistantStreamResult> {
+  const config = readM1ModelConfig()
 
-    throw new Error(
-      remoteErrorMessage
-        ? `模型请求失败：${remoteErrorMessage}`
-        : `模型请求失败：HTTP 状态码 ${response.status}。`,
-    )
-  }
-
-  if (!response.body) {
-    throw new Error('模型请求失败，流式响应体为空。')
-  }
-
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder('utf-8')
-  let buffer = ''
-  let aggregatedContent = ''
-
-  while (true) {
-    const { done, value } = await reader.read()
-
-    if (done) {
-      buffer += decoder.decode()
-      break
-    }
-
-    buffer += decoder.decode(value, { stream: true })
-    const { events, remaining } = extractSseDataBlocks(buffer)
-    buffer = remaining
-
-    for (const eventBlock of events) {
-      const payloads = extractSsePayloads(eventBlock)
-
-      for (const payloadText of payloads) {
-        if (payloadText === '[DONE]') {
-          continue
-        }
-
-        const payload = JSON.parse(payloadText) as unknown
-        const deltaContent = extractAssistantDeltaContent(payload)
-
-        if (!deltaContent) {
-          continue
-        }
-
-        aggregatedContent += deltaContent
-        input.onDelta?.(aggregatedContent, deltaContent)
-      }
-    }
-  }
-
-  for (const payloadText of extractSsePayloads(buffer)) {
-    if (payloadText === '[DONE]') {
-      continue
-    }
-
-    const payload = JSON.parse(payloadText) as unknown
-    const deltaContent = extractAssistantDeltaContent(payload)
-
-    if (!deltaContent) {
-      continue
-    }
-
-    aggregatedContent += deltaContent
-    input.onDelta?.(aggregatedContent, deltaContent)
-  }
-
-  if (!aggregatedContent.trim()) {
-    throw new Error('模型返回内容为空。')
-  }
-
-  return aggregatedContent
+  return streamM1LlmChat({
+    apiKey: config.apiKey,
+    baseUrl: config.baseUrl,
+    messages: buildProactiveChatMessages(
+      input.life,
+      input.session,
+      input.memoryEntries,
+      input.task,
+      input.relationshipState ?? null,
+      input.relationshipEvents ?? [],
+    ),
+    model: config.model,
+    onDelta: input.onDelta,
+    temperature: Math.max(0.4, config.temperature - 0.1),
+  })
 }

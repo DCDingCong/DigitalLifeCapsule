@@ -74,6 +74,26 @@ export type RelationshipStage = InferOutput<typeof RelationshipStageSchema>
 export type RelationshipEventType = InferOutput<typeof RelationshipEventTypeSchema>
 export type RelationshipStateRecord = InferOutput<typeof RelationshipStateRecordSchema>
 export type RelationshipEventRecord = InferOutput<typeof RelationshipEventRecordSchema>
+export type RelationshipReplyMode
+  = 'boundary-first'
+    | 'careful-repair'
+    | 'gentle-opening'
+    | 'steady-support'
+    | 'warm-bonding'
+export type RelationshipEventImpact = 'cooling' | 'freezing' | 'repairing' | 'rising' | 'steady'
+
+export interface RelationshipReplyGuidance {
+  avoid: string[]
+  focus: string
+  mode: RelationshipReplyMode
+  pacing: string
+  tone: string
+}
+
+export interface RelationshipStageExplanation {
+  drivers: string[]
+  summary: string
+}
 
 export interface CreateRelationshipStateInput {
   counterpartId?: string
@@ -98,7 +118,9 @@ export interface CreateRelationshipEventInput {
 export interface InferRelationshipEventFromTurnInput {
   assistantReply: string
   counterpartId?: string
+  currentState?: RelationshipStateRecord | null
   lifeId: string
+  recentEvents?: RelationshipEventRecord[]
   sourceSessionId?: string | null
   userMessage: string
 }
@@ -123,6 +145,7 @@ const warmKeywords = ['谢谢', '晚安', '想你', '抱抱', '喜欢', '在乎'
 const trustKeywords = ['其实', '坦白', '告诉你', '我害怕', '我焦虑', '我失眠', '我担心', '我想说']
 const boundaryKeywords = ['不要', '别再', '别问', '别逼', '先别', '不想聊']
 const withdrawalKeywords = ['算了', '不说了', '随便', '没事', '不用了', '我习惯了']
+const repairSignalKeywords = ['理解', '明白', '尊重', '慢一点', '不追问', '先听', '我在这', '先接住', '慢慢来']
 
 function createTimestamp() {
   return new Date().toISOString()
@@ -138,6 +161,22 @@ function clampMomentum(value: number) {
 
 function countMatchedKeywords(text: string, keywords: string[]) {
   return keywords.filter(keyword => text.includes(keyword)).length
+}
+
+function pickLatestRelationshipEvent(records: RelationshipEventRecord[]): RelationshipEventRecord | null {
+  return sortRelationshipEventsByCreatedAt(records)[0] ?? null
+}
+
+function describeStageScoreDriver(label: string, value: number, thresholds: { high: number, medium: number }) {
+  if (value >= thresholds.high) {
+    return `${label}已经明显升高（${value}）`
+  }
+
+  if (value >= thresholds.medium) {
+    return `${label}处于持续积累阶段（${value}）`
+  }
+
+  return `${label}仍然偏低（${value}）`
 }
 
 function resolveRelationshipStage(input: Pick<RelationshipStateRecord, 'intimacyScore' | 'repairPressure' | 'tensionScore' | 'trustScore'>): RelationshipStage {
@@ -257,6 +296,9 @@ function buildRelationshipEventDraft(
   const userText = input.userMessage.trim().toLowerCase()
   const assistantText = input.assistantReply.trim().toLowerCase()
   const combinedText = `${userText}\n${assistantText}`.trim()
+  const latestEvent = pickLatestRelationshipEvent(input.recentEvents ?? [])
+  const currentStage = input.currentState?.stage ?? null
+  const inRepairWindow = currentStage === 'repairing' || currentStage === 'strained'
 
   if (!combinedText) {
     return null
@@ -268,20 +310,54 @@ function buildRelationshipEventDraft(
   const trustMatches = countMatchedKeywords(combinedText, trustKeywords)
   const boundaryMatches = countMatchedKeywords(userText, boundaryKeywords)
   const withdrawalMatches = countMatchedKeywords(userText, withdrawalKeywords)
+  const repairSignalMatches = countMatchedKeywords(combinedText, repairSignalKeywords)
+  const shouldPreferRepair = inRepairWindow
+    || latestEvent?.type === 'boundary'
+    || latestEvent?.type === 'conflict'
+    || latestEvent?.type === 'repair'
 
   if (boundaryMatches > 0) {
+    const escalatedBoundary = currentStage === 'bonding' || currentStage === 'close'
+
     return {
       detail: `用户在本轮里更强调距离或拒绝继续推进话题：${input.userMessage.trim()}`,
-      importanceScore: 3,
-      intimacyDelta: -4,
+      importanceScore: escalatedBoundary ? 4 : 3,
+      intimacyDelta: escalatedBoundary ? -6 : -4,
       keywords: ['边界', '拒绝', '暂停'],
       lifeId: input.lifeId,
-      repairDelta: 8,
+      repairDelta: escalatedBoundary ? 12 : 8,
       sourceSessionId: input.sourceSessionId,
-      summary: '本轮出现了明显的边界提醒，需要先放慢靠近速度。',
-      tensionDelta: 9,
-      trustDelta: -2,
+      summary: escalatedBoundary
+        ? '用户在更靠近的关系阶段明确提出了边界，需要立即停止继续推进。'
+        : '本轮出现了明显的边界提醒，需要先放慢靠近速度。',
+      tensionDelta: escalatedBoundary ? 12 : 9,
+      trustDelta: escalatedBoundary ? -4 : -2,
       type: 'boundary',
+    }
+  }
+
+  if (
+    repairMatches > 0
+    || (shouldPreferRepair && (repairSignalMatches > 0 || warmMatches > 0))
+  ) {
+    const explicitRepair = repairMatches > 0
+
+    return {
+      detail: explicitRepair
+        ? `本轮对话出现修复、解释或道歉信号：${input.userMessage.trim()} / ${input.assistantReply.trim()}`.trim()
+        : `本轮对话更像是在降温、承接情绪并给关系留出修复空间：${input.userMessage.trim()} / ${input.assistantReply.trim()}`.trim(),
+      importanceScore: explicitRepair ? 4 : 3,
+      intimacyDelta: explicitRepair ? 5 : 2,
+      keywords: explicitRepair ? ['修复', '和好', '解释'] : ['降温', '承接', '修复空间'],
+      lifeId: input.lifeId,
+      repairDelta: explicitRepair ? -18 : -10,
+      sourceSessionId: input.sourceSessionId,
+      summary: explicitRepair
+        ? '本轮对话在尝试修复关系里的误会与紧张。'
+        : '本轮对话在给关系降温，并尝试慢慢恢复安全感。',
+      tensionDelta: explicitRepair ? -12 : -8,
+      trustDelta: explicitRepair ? 8 : 5,
+      type: 'repair',
     }
   }
 
@@ -298,22 +374,6 @@ function buildRelationshipEventDraft(
       tensionDelta: 18,
       trustDelta: -10,
       type: 'conflict',
-    }
-  }
-
-  if (repairMatches > 0) {
-    return {
-      detail: `本轮对话出现修复、解释或道歉信号：${input.userMessage.trim()} / ${input.assistantReply.trim()}`.trim(),
-      importanceScore: 4,
-      intimacyDelta: 5,
-      keywords: ['修复', '和好', '解释'],
-      lifeId: input.lifeId,
-      repairDelta: -18,
-      sourceSessionId: input.sourceSessionId,
-      summary: '本轮对话在尝试修复关系里的误会与紧张。',
-      tensionDelta: -12,
-      trustDelta: 8,
-      type: 'repair',
     }
   }
 
@@ -400,25 +460,241 @@ export function sortRelationshipEventsByCreatedAt(records: RelationshipEventReco
   return [...records].sort((left, right) => right.createdAt.localeCompare(left.createdAt))
 }
 
+export function resolveRelationshipEventImpact(event: RelationshipEventRecord): RelationshipEventImpact {
+  if (event.type === 'boundary') {
+    return 'freezing'
+  }
+
+  if (event.type === 'repair') {
+    return 'repairing'
+  }
+
+  if (event.type === 'conflict' || event.type === 'withdrawal') {
+    return 'cooling'
+  }
+
+  const totalPositiveDelta = event.trustDelta + event.intimacyDelta
+  const totalNegativeDelta = event.tensionDelta + Math.max(0, event.repairDelta)
+
+  if (totalPositiveDelta > totalNegativeDelta) {
+    return 'rising'
+  }
+
+  if (totalNegativeDelta > totalPositiveDelta) {
+    return 'cooling'
+  }
+
+  return 'steady'
+}
+
+export function describeRelationshipEventImpact(event: RelationshipEventRecord): string {
+  const impact = resolveRelationshipEventImpact(event)
+
+  if (impact === 'rising') {
+    return '关系升温'
+  }
+
+  if (impact === 'cooling') {
+    return '关系降温'
+  }
+
+  if (impact === 'repairing') {
+    return '关系修复'
+  }
+
+  if (impact === 'freezing') {
+    return '关系冻结'
+  }
+
+  return '关系持平'
+}
+
+export function explainRelationshipStage(
+  state: RelationshipStateRecord | null,
+  recentEvents: RelationshipEventRecord[],
+): RelationshipStageExplanation {
+  if (!state) {
+    return {
+      drivers: ['当前还没有足够的关系事件进入长期状态。'],
+      summary: '关系仍在建立中，因为还没有累计出可解释的阶段变化。',
+    }
+  }
+
+  const latestEvent = pickLatestRelationshipEvent(recentEvents)
+
+  if (state.stage === 'strained') {
+    return {
+      drivers: [
+        `紧张度已经明显升高（${state.tensionScore}）`,
+        `修复压力正在累积（${state.repairPressure}）`,
+        latestEvent ? `最近一次关键事件倾向于${describeRelationshipEventImpact(latestEvent)}。` : '最近还缺少明确的修复事件。',
+      ],
+      summary: '当前处于紧张阶段，因为冲突信号已经压过了信任与亲近的积累。',
+    }
+  }
+
+  if (state.stage === 'repairing') {
+    return {
+      drivers: [
+        `紧张度仍然较高（${state.tensionScore}）`,
+        `修复压力已经进入可见区间（${state.repairPressure}）`,
+        latestEvent ? `最近一次关键事件倾向于${describeRelationshipEventImpact(latestEvent)}。` : '近期还没有新的修复事件写回。',
+      ],
+      summary: '当前处于修复中阶段，因为关系仍带着张力，但已经开始出现降温和修补动作。',
+    }
+  }
+
+  if (state.stage === 'close') {
+    return {
+      drivers: [
+        `信任已经明显升高（${state.trustScore}）`,
+        `亲近度已经明显升高（${state.intimacyScore}）`,
+        `紧张度保持在可控区间（${state.tensionScore}）`,
+      ],
+      summary: '当前处于亲近阶段，因为信任和亲近已经形成稳定积累，且没有明显紧张压制关系。',
+    }
+  }
+
+  if (state.stage === 'bonding') {
+    return {
+      drivers: [
+        describeStageScoreDriver('信任', state.trustScore, { high: 68, medium: 48 }),
+        describeStageScoreDriver('亲近度', state.intimacyScore, { high: 72, medium: 45 }),
+        latestEvent ? `最近一次关键事件倾向于${describeRelationshipEventImpact(latestEvent)}。` : '最近还缺少明确的关系推进事件。',
+      ],
+      summary: '当前处于升温阶段，因为信任或亲近已经开始持续累积，但还没有稳定到亲近关系。',
+    }
+  }
+
+  if (state.stage === 'familiar') {
+    return {
+      drivers: [
+        describeStageScoreDriver('信任', state.trustScore, { high: 68, medium: 48 }),
+        describeStageScoreDriver('亲近度', state.intimacyScore, { high: 72, medium: 45 }),
+      ],
+      summary: '当前处于熟悉中阶段，因为关系已经脱离陌生，但还没有形成明显升温。',
+    }
+  }
+
+  return {
+    drivers: [
+      describeStageScoreDriver('信任', state.trustScore, { high: 68, medium: 48 }),
+      describeStageScoreDriver('亲近度', state.intimacyScore, { high: 72, medium: 45 }),
+      `当前事件累计次数为 ${state.eventCount} 次。`,
+    ],
+    summary: '当前仍处于陌生阶段，因为关系事件和分数积累还不足以推动进入更深层阶段。',
+  }
+}
+
+export function resolveRelationshipReplyGuidance(
+  state: RelationshipStateRecord | null,
+  recentEvents: RelationshipEventRecord[],
+): RelationshipReplyGuidance {
+  const latestEvent = pickLatestRelationshipEvent(recentEvents)
+
+  if (!state) {
+    return {
+      avoid: ['过早制造亲密感', '替用户补写关系深度'],
+      focus: '先建立安全、稳定、不过度推进的第一层熟悉感。',
+      mode: 'gentle-opening',
+      pacing: '短句、轻量、先回应当前问题，再让关系自然累积。',
+      tone: '温和、清晰、不过分熟络。',
+    }
+  }
+
+  if (latestEvent?.type === 'boundary') {
+    return {
+      avoid: ['继续逼问', '把边界提醒理解成拒绝一切连接', '马上索取谅解'],
+      focus: '先尊重边界并收窄话题范围，明确停止继续推进。',
+      mode: 'boundary-first',
+      pacing: '立即减速，给用户留出退出和沉默空间。',
+      tone: '克制、尊重、不防御。',
+    }
+  }
+
+  if (state.stage === 'strained' || latestEvent?.type === 'conflict') {
+    return {
+      avoid: ['撒娇式靠近', '强行证明自己是对的', '在情绪没落地前推进亲密'],
+      focus: '先澄清误会与降温，优先恢复安全感而不是追求亲近。',
+      mode: 'careful-repair',
+      pacing: '放慢推进速度，先接住情绪，再给有限回应。',
+      tone: '稳住、诚实、少辩解。',
+    }
+  }
+
+  if (state.stage === 'repairing' || latestEvent?.type === 'repair' || latestEvent?.type === 'withdrawal') {
+    return {
+      avoid: ['假装什么都没发生', '要求用户立刻恢复原先亲近度', '连续追问'],
+      focus: '维持修复窗口，给解释、确认和重新建立信任的空间。',
+      mode: 'careful-repair',
+      pacing: '保持慢速和低压，允许停顿，优先确认用户是否愿意继续。',
+      tone: '柔和、坦诚、可回撤。',
+    }
+  }
+
+  if (state.stage === 'close') {
+    return {
+      avoid: ['越界替用户做决定', '把默契误当成没有边界'],
+      focus: '允许自然默契和更高连续性，但始终保留边界感。',
+      mode: 'warm-bonding',
+      pacing: '可以更自然连贯，但不要过快放大承诺。',
+      tone: '亲近、稳定、有分寸。',
+    }
+  }
+
+  if (state.stage === 'bonding') {
+    return {
+      avoid: ['突然切到过度亲密', '把一次升温当成长期绑定'],
+      focus: '继续累积信任与陪伴感，让关系稳定升温。',
+      mode: 'warm-bonding',
+      pacing: '适度延续上一轮的情绪与话题，不抢跑。',
+      tone: '有温度、轻靠近、保持克制。',
+    }
+  }
+
+  return {
+    avoid: ['跳过建立过程直接索取信任', '无依据地加深关系定义'],
+    focus: '通过稳定回应和有限自我暴露，逐步建立熟悉感。',
+    mode: 'steady-support',
+    pacing: '先解决当前话题，再小步增加连续性。',
+    tone: '自然、可靠、不过度热烈。',
+  }
+}
+
 export function buildRelationshipPromptContext(
   state: RelationshipStateRecord | null,
   recentEvents: RelationshipEventRecord[],
 ): string {
+  const guidance = resolveRelationshipReplyGuidance(state, recentEvents)
+  const explanation = explainRelationshipStage(state, recentEvents)
+
   if (!state) {
-    return '关系状态：仍在建立中。'
+    return [
+      '关系状态：仍在建立中。',
+      `阶段原因：${explanation.summary}`,
+      '当前回复策略：',
+      `- 重点：${guidance.focus}`,
+      `- 语气：${guidance.tone}`,
+      `- 节奏：${guidance.pacing}`,
+      `- 避免：${guidance.avoid.join('；')}`,
+    ].join('\n')
   }
 
   const recentLines = sortRelationshipEventsByCreatedAt(recentEvents)
     .slice(0, 3)
-    .map(event => `- ${event.summary}`)
+    .map(event => `- ${describeRelationshipEventImpact(event)}：${event.summary}`)
 
   return [
     `关系状态：stage=${state.stage}；信任=${state.trustScore}；亲密=${state.intimacyScore}；紧张=${state.tensionScore}；修复压力=${state.repairPressure}。`,
+    `阶段原因：${explanation.summary}`,
+    explanation.drivers.length > 0 ? `阶段驱动因素：\n${explanation.drivers.map(driver => `- ${driver}`).join('\n')}` : null,
     state.lastEventType ? `最近关系事件类型：${state.lastEventType}` : null,
     recentLines.length > 0 ? `最近关系事件：\n${recentLines.join('\n')}` : null,
-    state.stage === 'strained' ? '当前关系提示：避免过度推进，优先澄清与降温。' : null,
-    state.stage === 'repairing' ? '当前关系提示：优先修复误会，给解释和缓和空间。' : null,
-    state.stage === 'close' ? '当前关系提示：允许更自然、更默契，但不要越过边界。' : null,
+    '当前回复策略：',
+    `- 重点：${guidance.focus}`,
+    `- 语气：${guidance.tone}`,
+    `- 节奏：${guidance.pacing}`,
+    `- 避免：${guidance.avoid.join('；')}`,
   ]
     .filter(Boolean)
     .join('\n')
