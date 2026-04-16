@@ -1,20 +1,27 @@
 import type {
   LifePersonaRegressionSnapshot,
   LifeRecord,
+  TemporarySessionDigest,
   TemporarySessionMessage,
   TemporarySessionRecord,
 } from '@digital-life-capsule/life-core'
 import type { PrivateMemoryEntry } from '@digital-life-capsule/life-memory'
+import type {
+  RelationshipEventRecord,
+  RelationshipStateRecord,
+} from '@digital-life-capsule/life-relationship'
 
 import {
   buildLifePersonaPromptContext,
   buildLifePersonaRegressionSnapshot,
   createTemporarySessionMessage,
+  selectTemporarySessionContextMessages,
 } from '@digital-life-capsule/life-core'
 import {
   buildLifeMemoryProfile,
   buildPrivateMemoryPromptContext,
 } from '@digital-life-capsule/life-memory'
+import { buildRelationshipPromptContext } from '@digital-life-capsule/life-relationship'
 
 import { readM1ModelConfig } from './m1-model-config'
 
@@ -27,6 +34,8 @@ interface CreateM1ArkAssistantReplyInput {
   life: LifeRecord
   memoryEntries: PrivateMemoryEntry[]
   recalledMemoryEntries: PrivateMemoryEntry[]
+  relationshipEvents?: RelationshipEventRecord[]
+  relationshipState?: RelationshipStateRecord | null
   session: TemporarySessionRecord
 }
 
@@ -179,20 +188,42 @@ function buildRegressionPromptBlock(snapshot: LifePersonaRegressionSnapshot): st
   ].join('\n')
 }
 
+function buildSessionDigestPromptBlock(digest: TemporarySessionDigest | null | undefined): string | null {
+  if (!digest) {
+    return null
+  }
+
+  return [
+    '更早会话摘要：',
+    digest.summary || '暂无摘要。',
+    digest.activeTopics.length > 0 ? `延续话题：${digest.activeTopics.join('；')}` : null,
+    digest.unresolvedQuestions.length > 0 ? `未完问题：${digest.unresolvedQuestions.join('；')}` : null,
+    digest.emotionalTone ? `情绪基调：${digest.emotionalTone}` : null,
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
 /**
  * Builds the system prompt for the current life record.
  *
  * Use when:
  * - Structured memory, persona constraints, self-model, and regression anchors need to be combined into one stable prompt
+ * - Single-life relationship state should influence wording and pacing without introducing multi-life concepts
  */
 function buildSystemPrompt(
   life: LifeRecord,
   memoryEntries: PrivateMemoryEntry[],
   recalledMemoryEntries: PrivateMemoryEntry[],
+  session: TemporarySessionRecord,
+  relationshipState: RelationshipStateRecord | null = null,
+  relationshipEvents: RelationshipEventRecord[] = [],
 ): string {
   const memoryProfile = buildLifeMemoryProfile(memoryEntries)
   const memoryContext = buildPrivateMemoryPromptContext(recalledMemoryEntries)
+  const relationshipContext = buildRelationshipPromptContext(relationshipState, relationshipEvents)
   const personaContext = buildLifePersonaPromptContext(life)
+  const sessionDigestContext = buildSessionDigestPromptBlock(session.sessionDigest)
   const regressionPromptBlock = buildRegressionPromptBlock(
     buildLifePersonaRegressionSnapshot(life),
   )
@@ -207,7 +238,7 @@ function buildSystemPrompt(
       ? `最近自我叙事：${memoryProfile.latestSelfNarratives[0].summary}`
       : null,
     memoryProfile.relationshipState?.latestSummary
-      ? `当前关系状态：${memoryProfile.relationshipState.latestSummary}`
+      ? `当前记忆关系状态：${memoryProfile.relationshipState.latestSummary}`
       : null,
     memoryProfile.latestRecalledAt ? `最近召回时间：${memoryProfile.latestRecalledAt}` : null,
   ]
@@ -225,6 +256,9 @@ function buildSystemPrompt(
     '- 回答自然、直接，不要暴露自己是接口、SDK 或底层模型。',
     '- 允许参考结构化记忆，但不要编造未提供的长期设定。',
     '- 当前阶段不涉及多生命关系，不要主动引入其他生命。',
+    '- 更早历史优先参考会话摘要，而不是自行补写缺失上下文。',
+    `当前关系上下文：\n${relationshipContext}`,
+    sessionDigestContext,
     profileContext ? `当前生命画像：\n${profileContext}` : '当前生命画像：仍在建立中。',
     `当前可参考的本轮召回记忆：\n${memoryContext}`,
   ].join('\n\n')
@@ -241,9 +275,12 @@ function buildArkChatMessages(
   session: TemporarySessionRecord,
   memoryEntries: PrivateMemoryEntry[],
   recalledMemoryEntries: PrivateMemoryEntry[],
+  relationshipState: RelationshipStateRecord | null = null,
+  relationshipEvents: RelationshipEventRecord[] = [],
 ): ArkChatMessage[] {
-  const historyMessages = session.messages
-    .filter(message => message.role !== 'system')
+  const historyMessages = selectTemporarySessionContextMessages(session, {
+    recentWindowSize: 8,
+  })
     .map<ArkChatMessage>(message => ({
       content: message.content,
       role: message.role,
@@ -252,7 +289,14 @@ function buildArkChatMessages(
   return [
     {
       role: 'system',
-      content: buildSystemPrompt(life, memoryEntries, recalledMemoryEntries),
+      content: buildSystemPrompt(
+        life,
+        memoryEntries,
+        recalledMemoryEntries,
+        session,
+        relationshipState,
+        relationshipEvents,
+      ),
     },
     ...historyMessages,
   ]
@@ -300,6 +344,8 @@ export async function streamM1ArkAssistantReply(
         input.session,
         input.memoryEntries,
         input.recalledMemoryEntries,
+        input.relationshipState ?? null,
+        input.relationshipEvents ?? [],
       ),
       model: config.model,
       stream: true,
@@ -319,7 +365,7 @@ export async function streamM1ArkAssistantReply(
     throw new Error(
       remoteErrorMessage
         ? `模型请求失败：${remoteErrorMessage}`
-        : `模型请求失败，HTTP 状态码 ${response.status}。`,
+        : `模型请求失败：HTTP 状态码 ${response.status}。`,
     )
   }
 

@@ -13,6 +13,7 @@
     "@digital-life-capsule/life-core": "workspace:*",
     "@digital-life-capsule/life-importers": "workspace:*",
     "@digital-life-capsule/life-memory": "workspace:*",
+    "@digital-life-capsule/life-relationship": "workspace:*",
     "@vueuse/core": "^14.2.1",
     "localforage": "^1.10.0",
     "pinia": "^3.0.4",

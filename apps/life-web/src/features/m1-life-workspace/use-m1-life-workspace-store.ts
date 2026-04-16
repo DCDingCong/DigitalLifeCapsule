@@ -14,15 +14,21 @@ import type {
   MemoryRecallCandidate,
   PrivateMemoryEntry,
 } from '@digital-life-capsule/life-memory'
+import type {
+  RelationshipEventRecord,
+  RelationshipStateRecord,
+} from '@digital-life-capsule/life-relationship'
 
 import {
   appendMessagesToTemporarySession,
+  buildTemporarySessionDigest,
   createLifeWorkspaceBundle,
   createTemporarySessionMessage,
   createTemporarySessionRecord,
   replaceTemporarySessionMessage,
   resolveNextLifePersonaState,
   updateLifeRecord,
+  updateTemporarySessionDigest,
 } from '@digital-life-capsule/life-core'
 import { parseAiriBaseProfileText } from '@digital-life-capsule/life-importers'
 import {
@@ -33,6 +39,12 @@ import {
   refineSessionMemories,
   selectPrivateMemoryRecallCandidates,
 } from '@digital-life-capsule/life-memory'
+import {
+  applyRelationshipEvent,
+  createDefaultRelationshipState,
+  inferRelationshipEventFromTurn,
+  sortRelationshipEventsByCreatedAt,
+} from '@digital-life-capsule/life-relationship'
 import { defineStore } from 'pinia'
 import { computed, shallowRef } from 'vue'
 
@@ -232,6 +244,8 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
   const workspaceRecords = shallowRef<WorkspaceRecord[]>([])
   const sessionRecords = shallowRef<TemporarySessionRecord[]>([])
   const memoryEntries = shallowRef<PrivateMemoryEntry[]>([])
+  const relationshipStateRecords = shallowRef<RelationshipStateRecord[]>([])
+  const relationshipEventRecords = shallowRef<RelationshipEventRecord[]>([])
 
   const latestRecallCandidates = shallowRef<MemoryRecallCandidate[]>([])
   const latestRecallQuery = shallowRef('')
@@ -278,6 +292,24 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
     return buildLifeMemoryTimeline(selectedLifeMemoryEntries.value)
   })
 
+  const selectedLifeRelationshipState = computed<RelationshipStateRecord | null>(() => {
+    if (!selectedLifeId.value) {
+      return null
+    }
+
+    return relationshipStateRecords.value.find(record => record.lifeId === selectedLifeId.value) ?? null
+  })
+
+  const selectedLifeRelationshipEvents = computed<RelationshipEventRecord[]>(() => {
+    if (!selectedLifeId.value) {
+      return []
+    }
+
+    return sortRelationshipEventsByCreatedAt(
+      relationshipEventRecords.value.filter(record => record.lifeId === selectedLifeId.value),
+    )
+  })
+
   const selectedLifeSessions = computed(() => {
     if (!selectedLifeId.value) {
       return []
@@ -312,17 +344,23 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
         nextWorkspaceRecords,
         nextSessionRecords,
         nextMemoryEntries,
+        nextRelationshipStateRecords,
+        nextRelationshipEventRecords,
       ] = await Promise.all([
         repos.lifeRepo.getAll(),
         repos.workspaceRepo.getAll(),
         repos.sessionRepo.getAll(),
         repos.privateMemoryRepo.getAll(),
+        repos.relationshipStateRepo.getAll(),
+        repos.relationshipEventRepo.getAll(),
       ])
 
       lifeRecords.value = sortByCreatedAt(nextLifeRecords)
       workspaceRecords.value = sortByCreatedAt(nextWorkspaceRecords)
       sessionRecords.value = sortSessionsByUpdatedAt(nextSessionRecords)
       memoryEntries.value = sortByCreatedAt(nextMemoryEntries)
+      relationshipStateRecords.value = sortByCreatedAt(nextRelationshipStateRecords)
+      relationshipEventRecords.value = sortRelationshipEventsByCreatedAt(nextRelationshipEventRecords)
 
       if (!selectedLifeId.value && lifeRecords.value[0]) {
         selectedLifeId.value = lifeRecords.value[0].lifeId
@@ -398,10 +436,14 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
       summary: input.summary.trim(),
       source: 'manual',
     })
+    const nextRelationshipState = createDefaultRelationshipState({
+      lifeId: bundle.life.lifeId,
+    })
 
     await Promise.all([
       repos.lifeRepo.upsert(bundle.life),
       repos.workspaceRepo.upsert(bundle.workspace),
+      repos.relationshipStateRepo.upsert(nextRelationshipState),
     ])
 
     lifeRecords.value = sortByCreatedAt(
@@ -409,6 +451,9 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
     )
     workspaceRecords.value = sortByCreatedAt(
       upsertRecord(workspaceRecords.value, 'workspaceId', bundle.workspace),
+    )
+    relationshipStateRecords.value = sortByCreatedAt(
+      upsertRecord(relationshipStateRecords.value, 'relationshipStateId', nextRelationshipState),
     )
     selectedLifeId.value = bundle.life.lifeId
     latestRecallCandidates.value = []
@@ -427,10 +472,14 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
       summary: seed.summary,
       source: 'airi-import',
     })
+    const nextRelationshipState = createDefaultRelationshipState({
+      lifeId: bundle.life.lifeId,
+    })
 
     await Promise.all([
       repos.lifeRepo.upsert(bundle.life),
       repos.workspaceRepo.upsert(bundle.workspace),
+      repos.relationshipStateRepo.upsert(nextRelationshipState),
     ])
 
     lifeRecords.value = sortByCreatedAt(
@@ -438,6 +487,9 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
     )
     workspaceRecords.value = sortByCreatedAt(
       upsertRecord(workspaceRecords.value, 'workspaceId', bundle.workspace),
+    )
+    relationshipStateRecords.value = sortByCreatedAt(
+      upsertRecord(relationshipStateRecords.value, 'relationshipStateId', nextRelationshipState),
     )
     selectedLifeId.value = bundle.life.lifeId
     latestRecallCandidates.value = []
@@ -545,8 +597,14 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
     })
 
     const sessionAfterUserMessage = appendMessagesToTemporarySession(session, [userMessage])
+    const sessionForRequest = updateTemporarySessionDigest(
+      sessionAfterUserMessage,
+      buildTemporarySessionDigest(sessionAfterUserMessage, {
+        recentWindowSize: 8,
+      }),
+    )
     const recallReferenceAt = new Date().toISOString()
-    const recallQuery = buildRecallQuery(content, sessionAfterUserMessage)
+    const recallQuery = buildRecallQuery(content, sessionForRequest)
     const recallCandidates = selectPrivateMemoryRecallCandidates(
       selectedLifeMemoryEntries.value,
       {
@@ -557,14 +615,17 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
     )
 
     const recalledMemoryEntries = recallCandidates.map(candidate => candidate.entry)
+    const currentRelationshipState = selectedLifeRelationshipState.value
+      ?? createDefaultRelationshipState({ lifeId: selectedLife.value.lifeId })
+    const currentRelationshipEvents = selectedLifeRelationshipEvents.value
     latestRecallCandidates.value = recallCandidates
     latestRecallQuery.value = recallQuery
 
-    await repos.sessionRepo.upsert(sessionAfterUserMessage)
+    await repos.sessionRepo.upsert(sessionForRequest)
     sessionRecords.value = sortSessionsByUpdatedAt(
-      upsertRecord(sessionRecords.value, 'sessionId', sessionAfterUserMessage),
+      upsertRecord(sessionRecords.value, 'sessionId', sessionForRequest),
     )
-    activeSessionId.value = sessionAfterUserMessage.sessionId
+    activeSessionId.value = sessionForRequest.sessionId
 
     isRequestingReply.value = true
     statusMessage.value = `正在请求「${selectedLife.value.displayName}」的模型回复。`
@@ -579,7 +640,7 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
         role: 'assistant',
         content: '...',
       })
-      let streamingSession = appendMessagesToTemporarySession(sessionAfterUserMessage, [
+      let streamingSession = appendMessagesToTemporarySession(sessionForRequest, [
         streamingAssistantMessage,
       ])
       sessionRecords.value = sortSessionsByUpdatedAt(
@@ -591,7 +652,9 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
         life: lifeRecordForReply,
         memoryEntries: selectedLifeMemoryEntries.value,
         recalledMemoryEntries,
-        session: sessionAfterUserMessage,
+        relationshipEvents: currentRelationshipEvents,
+        relationshipState: currentRelationshipState,
+        session: sessionForRequest,
         onDelta(partialContent) {
           streamingSession = replaceTemporarySessionMessage(streamingSession, {
             ...streamingAssistantMessage,
@@ -612,6 +675,15 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
         recalledMemoryEntries,
         recallReferenceAt,
       )
+      const inferredRelationshipEvent = inferRelationshipEventFromTurn({
+        assistantReply: assistantMessage.content,
+        lifeId: lifeRecordForReply.lifeId,
+        sourceSessionId: sessionAfterUserMessage.sessionId,
+        userMessage: userMessage.content,
+      })
+      const nextRelationshipState = inferredRelationshipEvent
+        ? applyRelationshipEvent(currentRelationshipState, inferredRelationshipEvent)
+        : currentRelationshipState
 
       const refinedMemoryResult = refineSessionMemories({
         assistantReply: assistantMessage.content,
@@ -631,11 +703,21 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
         ...refinedMemoryResult.mergedEntries,
       ])
 
-      const nextSession = replaceTemporarySessionMessage(streamingSession, assistantMessage)
+      const finalizedSession = replaceTemporarySessionMessage(streamingSession, assistantMessage)
+      const nextSession = updateTemporarySessionDigest(
+        finalizedSession,
+        buildTemporarySessionDigest(finalizedSession, {
+          recentWindowSize: 8,
+        }),
+      )
 
       await Promise.all([
         repos.lifeRepo.upsert(lifeRecordForReply),
         repos.sessionRepo.upsert(nextSession),
+        repos.relationshipStateRepo.upsert(nextRelationshipState),
+        ...(inferredRelationshipEvent
+          ? [repos.relationshipEventRepo.append(inferredRelationshipEvent)]
+          : []),
         ...memoryWritebacks.map(entry => repos.privateMemoryRepo.upsert(entry)),
       ])
 
@@ -648,6 +730,19 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
       memoryEntries.value = sortByCreatedAt(
         upsertMemoryEntries(memoryEntries.value, memoryWritebacks),
       )
+      relationshipStateRecords.value = sortByCreatedAt(
+        upsertRecord(
+          relationshipStateRecords.value,
+          'relationshipStateId',
+          nextRelationshipState,
+        ),
+      )
+      if (inferredRelationshipEvent) {
+        relationshipEventRecords.value = sortRelationshipEventsByCreatedAt([
+          inferredRelationshipEvent,
+          ...relationshipEventRecords.value,
+        ])
+      }
       activeSessionId.value = nextSession.sessionId
       statusMessage.value = [
         `已完成与「${selectedLife.value.displayName}」的一轮对话。`,
@@ -701,6 +796,8 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
     selectedLifeMemoryEntries,
     selectedLifeMemoryProfile,
     selectedLifeMemoryTimeline,
+    selectedLifeRelationshipEvents,
+    selectedLifeRelationshipState,
     selectedLifeSessions,
     selectedWorkspace,
     deleteTemporarySession,

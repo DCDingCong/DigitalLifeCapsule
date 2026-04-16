@@ -3,6 +3,7 @@ import type { InferOutput } from 'valibot'
 import {
   array,
   minLength,
+  nullable,
   object,
   optional,
   parse,
@@ -87,6 +88,14 @@ export const TemporarySessionMessageSchema = object({
   createdAt: NonEmptyStringSchema,
 })
 
+export const TemporarySessionDigestSchema = object({
+  summary: string(),
+  activeTopics: array(string()),
+  unresolvedQuestions: array(string()),
+  emotionalTone: string(),
+  updatedAt: NonEmptyStringSchema,
+})
+
 export const TemporarySessionRecordSchema = object({
   sessionId: NonEmptyStringSchema,
   version: NonEmptyStringSchema,
@@ -95,6 +104,7 @@ export const TemporarySessionRecordSchema = object({
   title: NonEmptyStringSchema,
   status: picklist(['active', 'closed']),
   messages: array(TemporarySessionMessageSchema),
+  sessionDigest: optional(nullable(TemporarySessionDigestSchema)),
   createdAt: NonEmptyStringSchema,
   updatedAt: NonEmptyStringSchema,
   closedAt: optional(NonEmptyStringSchema),
@@ -169,6 +179,7 @@ export type WorkspaceRecord = InferOutput<typeof WorkspaceRecordSchema>
  * - 可被临时会话记录使用的消息对象
  */
 export type TemporarySessionMessage = InferOutput<typeof TemporarySessionMessageSchema>
+export type TemporarySessionDigest = InferOutput<typeof TemporarySessionDigestSchema>
 
 /**
  * 临时会话记录对象。
@@ -302,6 +313,39 @@ export interface CreateTemporarySessionRecordInput {
   workspaceId: string
   lifeId: string
   title?: string
+}
+
+/**
+ * 会话摘要构建参数。
+ *
+ * Use when:
+ * - 控制会话摘要保留多少条最近原始消息
+ * - 让摘要器和上下文预算器共享同一组阈值
+ *
+ * Expects:
+ * - `recentWindowSize` 越大，进入摘要层的旧消息越少
+ *
+ * Returns:
+ * - 可传给会话摘要构建器的轻量选项对象
+ */
+export interface BuildTemporarySessionDigestOptions {
+  recentWindowSize?: number
+}
+
+/**
+ * 会话上下文窗口选择参数。
+ *
+ * Use when:
+ * - 控制发送给模型的最近消息窗口长度
+ *
+ * Expects:
+ * - `recentWindowSize` 默认为 8
+ *
+ * Returns:
+ * - 可传给上下文窗口选择器的轻量选项对象
+ */
+export interface SelectTemporarySessionContextMessagesOptions {
+  recentWindowSize?: number
 }
 
 /**
@@ -733,8 +777,141 @@ export function createTemporarySessionRecord(input: CreateTemporarySessionRecord
     title: input.title ?? '新的临时会话',
     status: 'active',
     messages: [],
+    sessionDigest: null,
     createdAt,
     updatedAt: createdAt,
+  })
+}
+
+function truncateTemporarySessionDigestText(input: string, maxLength: number): string {
+  return input.length <= maxLength
+    ? input
+    : `${input.slice(0, Math.max(0, maxLength - 3))}...`
+}
+
+function inferTemporarySessionEmotionalTone(messages: TemporarySessionMessage[]): string {
+  const sourceText = messages.map(message => message.content).join('\n')
+  const lowerText = sourceText.toLowerCase()
+
+  if (['难过', '失眠', '焦虑', '压力', '崩溃', '低落'].some(keyword => lowerText.includes(keyword))) {
+    return '用户近期情绪偏紧张或脆弱，回复应继续保持稳定支持。'
+  }
+
+  if (['谢谢', '喜欢', '陪我', '晚安', '抱抱'].some(keyword => lowerText.includes(keyword))) {
+    return '对话整体偏温和和亲近，可以继续保持柔和回应。'
+  }
+
+  if (['误会', '别管', '生气', '烦', '失望'].some(keyword => lowerText.includes(keyword))) {
+    return '对话里出现了一定摩擦，后续回复应避免继续推高紧张感。'
+  }
+
+  return '对话整体仍然平稳，按当前人格节奏继续承接即可。'
+}
+
+/**
+ * Builds a digest for the older part of a temporary session.
+ *
+ * Use when:
+ * - A temporary session has grown long enough that older messages should stop entering the model as raw history
+ * - The app still needs continuity across long-running conversations
+ *
+ * Expects:
+ * - The session already contains ordered messages
+ * - `recentWindowSize` controls how many latest non-system messages remain as raw context
+ *
+ * Returns:
+ * - A lightweight digest summarizing older context, or the existing digest when there is nothing new to compress
+ */
+export function buildTemporarySessionDigest(
+  session: TemporarySessionRecord,
+  options: BuildTemporarySessionDigestOptions = {},
+): TemporarySessionDigest | null {
+  const recentWindowSize = options.recentWindowSize ?? 8
+  const nonSystemMessages = session.messages.filter(message => message.role !== 'system')
+  const olderMessages = nonSystemMessages.slice(0, Math.max(0, nonSystemMessages.length - recentWindowSize))
+
+  if (olderMessages.length === 0) {
+    return session.sessionDigest ?? null
+  }
+
+  const userHighlights = olderMessages
+    .filter(message => message.role === 'user')
+    .slice(-3)
+    .map(message => truncateTemporarySessionDigestText(message.content.trim(), 18))
+    .filter(Boolean)
+
+  const assistantHighlight = olderMessages
+    .filter(message => message.role === 'assistant')
+    .slice(-1)
+    .map(message => truncateTemporarySessionDigestText(message.content.trim(), 24))[0] ?? ''
+
+  const unresolvedQuestions = olderMessages
+    .filter(message => message.role === 'user')
+    .map(message => message.content.trim())
+    .filter(content => content.includes('？') || content.includes('?') || content.includes('吗') || content.includes('怎么办'))
+    .slice(-2)
+    .map(content => truncateTemporarySessionDigestText(content, 20))
+
+  const activeTopics = userHighlights.length > 0 ? userHighlights : ['持续交流中']
+  const summary = [
+    activeTopics.length > 0 ? `较早对话主要围绕：${activeTopics.join('；')}` : null,
+    assistantHighlight ? `数字生命此前的承接重点：${assistantHighlight}` : null,
+  ]
+    .filter(Boolean)
+    .join('。')
+
+  return parse(TemporarySessionDigestSchema, {
+    summary: summary || '较早对话已压缩为阶段摘要。',
+    activeTopics,
+    unresolvedQuestions,
+    emotionalTone: inferTemporarySessionEmotionalTone(olderMessages),
+    updatedAt: createTimestamp(),
+  })
+}
+
+/**
+ * Selects the latest raw messages that should still enter the model context.
+ *
+ * Use when:
+ * - The app needs to cap raw chat history while keeping the latest interaction window intact
+ *
+ * Expects:
+ * - Only non-system messages are budgeted here because system context is assembled separately
+ *
+ * Returns:
+ * - The latest `recentWindowSize` non-system messages in original order
+ */
+export function selectTemporarySessionContextMessages(
+  session: TemporarySessionRecord,
+  options: SelectTemporarySessionContextMessagesOptions = {},
+): TemporarySessionMessage[] {
+  const recentWindowSize = options.recentWindowSize ?? 8
+
+  return session.messages
+    .filter(message => message.role !== 'system')
+    .slice(-recentWindowSize)
+}
+
+/**
+ * Updates the digest attached to a temporary session.
+ *
+ * Use when:
+ * - The app has just re-computed a session digest after a long conversation
+ *
+ * Expects:
+ * - `digest` can be null when the session is still short and does not need compression
+ *
+ * Returns:
+ * - Updated `TemporarySessionRecord` preserving the original message order
+ */
+export function updateTemporarySessionDigest(
+  session: TemporarySessionRecord,
+  digest: TemporarySessionDigest | null,
+): TemporarySessionRecord {
+  return parseTemporarySessionRecord({
+    ...session,
+    sessionDigest: digest,
+    updatedAt: createTimestamp(),
   })
 }
 

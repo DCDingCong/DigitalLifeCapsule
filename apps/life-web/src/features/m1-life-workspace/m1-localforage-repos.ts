@@ -6,6 +6,10 @@ import type {
 import type {
   PrivateMemoryRepo,
 } from '@digital-life-capsule/life-memory'
+import type {
+  RelationshipEventRepo,
+  RelationshipStateRepo,
+} from '@digital-life-capsule/life-relationship'
 
 import {
   parseLifeRecord,
@@ -15,6 +19,10 @@ import {
 import {
   parsePrivateMemoryEntry,
 } from '@digital-life-capsule/life-memory'
+import {
+  parseRelationshipEventRecord,
+  parseRelationshipStateRecord,
+} from '@digital-life-capsule/life-relationship'
 import localforage from 'localforage'
 
 type LocalForageInstance = ReturnType<typeof localforage.createInstance>
@@ -39,6 +47,16 @@ const temporarySessionStorage = localforage.createInstance({
 const privateMemoryStorage = localforage.createInstance({
   name: appStorageName,
   storeName: 'private-memory-records',
+})
+
+const relationshipStateStorage = localforage.createInstance({
+  name: appStorageName,
+  storeName: 'relationship-state-records',
+})
+
+const relationshipEventStorage = localforage.createInstance({
+  name: appStorageName,
+  storeName: 'relationship-event-records',
 })
 
 /**
@@ -81,6 +99,8 @@ export interface M1LocalRepos {
   workspaceRepo: WorkspaceRepo
   sessionRepo: TemporarySessionRepo
   privateMemoryRepo: PrivateMemoryRepo
+  relationshipStateRepo: RelationshipStateRepo
+  relationshipEventRepo: RelationshipEventRepo
 }
 
 /**
@@ -155,6 +175,30 @@ export function createM1LocalRepos(): M1LocalRepos {
       },
       async upsert(entry) {
         await privateMemoryStorage.setItem(entry.entryId, entry)
+      },
+    },
+    relationshipStateRepo: {
+      async getAll() {
+        return collectValidatedRecords(relationshipStateStorage, parseRelationshipStateRecord)
+      },
+      async getByLifeId(lifeId) {
+        const records = await collectValidatedRecords(relationshipStateStorage, parseRelationshipStateRecord)
+        return records.find(record => record.lifeId === lifeId) ?? null
+      },
+      async upsert(record) {
+        await relationshipStateStorage.setItem(record.relationshipStateId, record)
+      },
+    },
+    relationshipEventRepo: {
+      async append(record) {
+        await relationshipEventStorage.setItem(record.eventId, record)
+      },
+      async getAll() {
+        return collectValidatedRecords(relationshipEventStorage, parseRelationshipEventRecord)
+      },
+      async listByLifeId(lifeId) {
+        const records = await collectValidatedRecords(relationshipEventStorage, parseRelationshipEventRecord)
+        return records.filter(record => record.lifeId === lifeId)
       },
     },
   }

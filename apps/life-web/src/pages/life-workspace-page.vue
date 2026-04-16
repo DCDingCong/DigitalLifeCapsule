@@ -36,6 +36,8 @@ const {
   selectedLifeMemoryEntries,
   selectedLifeMemoryProfile,
   selectedLifeMemoryTimeline,
+  selectedLifeRelationshipEvents,
+  selectedLifeRelationshipState,
   selectedLifeSessions,
   selectedWorkspace,
   statusMessage,
@@ -205,6 +207,8 @@ onMounted(() => {
           :memory-profile="selectedLifeMemoryProfile"
           :recall-candidates="latestRecallCandidates"
           :recall-query="latestRecallQuery"
+          :relationship-events="selectedLifeRelationshipEvents"
+          :relationship-state="selectedLifeRelationshipState"
           :selected-life="selectedLife"
           :selected-workspace="selectedWorkspace"
           :status-message="statusMessage"

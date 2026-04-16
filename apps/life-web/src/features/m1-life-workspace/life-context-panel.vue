@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import type { LifeRecord, WorkspaceRecord } from '@digital-life-capsule/life-core'
 import type { LifeMemoryProfile, MemoryRecallCandidate } from '@digital-life-capsule/life-memory'
+import type {
+  RelationshipEventRecord,
+  RelationshipStage,
+  RelationshipStateRecord,
+} from '@digital-life-capsule/life-relationship'
 
 import { computed, shallowRef } from 'vue'
 
@@ -13,6 +18,8 @@ interface Props {
   memoryProfile: LifeMemoryProfile | null
   recallCandidates?: MemoryRecallCandidate[]
   recallQuery?: string
+  relationshipEvents?: RelationshipEventRecord[]
+  relationshipState?: RelationshipStateRecord | null
   selectedLife: LifeRecord | null
   selectedWorkspace: WorkspaceRecord | null
   statusMessage?: string
@@ -22,6 +29,8 @@ const props = withDefaults(defineProps<Props>(), {
   errorMessage: null,
   recallCandidates: () => [],
   recallQuery: '',
+  relationshipEvents: () => [],
+  relationshipState: null,
   statusMessage: '',
 })
 
@@ -38,9 +47,26 @@ const tabs: Array<{ label: string, value: ContextTab }> = [
   { label: '记忆', value: 'memory' },
 ]
 
+const relationshipStageLabels: Record<RelationshipStage, string> = {
+  stranger: '陌生',
+  familiar: '熟悉中',
+  bonding: '升温中',
+  close: '亲近',
+  strained: '紧张',
+  repairing: '修复中',
+}
+
 const currentTraits = computed(() => props.selectedLife?.persona.coreTraits.slice(0, 3) ?? [])
 const currentAnchors = computed(() => props.selectedLife?.persona.valueAnchors.slice(0, 3) ?? [])
 const visibleRecallCandidates = computed(() => props.recallCandidates.slice(0, 3))
+const recentRelationshipEvents = computed(() => props.relationshipEvents.slice(0, 3))
+const relationshipStageLabel = computed(() => {
+  if (!props.relationshipState) {
+    return '建立中'
+  }
+
+  return relationshipStageLabels[props.relationshipState.stage]
+})
 </script>
 
 <template>
@@ -54,7 +80,7 @@ const visibleRecallCandidates = computed(() => props.recallCandidates.slice(0, 3
           {{ selectedLife?.displayName || '当前上下文' }}
         </h2>
         <p :class="['text-xs leading-5 text-slate-600 dark:text-slate-300']">
-          {{ statusMessage || '这里用来确认当前生命、人格与记忆状态。' }}
+          {{ statusMessage || '这里用来确认当前生命、人格、记忆和关系状态。' }}
         </p>
       </div>
     </header>
@@ -98,7 +124,7 @@ const visibleRecallCandidates = computed(() => props.recallCandidates.slice(0, 3
 
         <article :class="['rounded-5 border border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-900']">
           <p :class="['text-xs uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400']">
-            当前状态
+            当前人格状态
           </p>
           <p :class="['mt-2 text-sm leading-6 text-slate-800 dark:text-slate-200']">
             {{ selectedLife ? formatPersonaStateLabel(selectedLife.personaState) : '尚未选择生命。' }}
@@ -115,6 +141,51 @@ const visibleRecallCandidates = computed(() => props.recallCandidates.slice(0, 3
               {{ trait }}
             </span>
           </div>
+        </article>
+
+        <article :class="['rounded-5 border border-cyan-200 bg-cyan-50/80 px-4 py-3 dark:border-cyan-900/70 dark:bg-cyan-950/20']">
+          <p :class="['text-xs uppercase tracking-[0.18em] text-cyan-700 dark:text-cyan-300']">
+            当前关系状态
+          </p>
+          <div
+            v-if="relationshipState"
+            :class="['mt-2 grid gap-2']"
+          >
+            <div :class="['flex items-center justify-between gap-3']">
+              <p :class="['text-sm font-medium text-cyan-950 dark:text-cyan-100']">
+                {{ relationshipStageLabel }}
+              </p>
+              <p :class="['text-xs text-cyan-700 dark:text-cyan-300']">
+                事件 {{ relationshipState.eventCount }} 次
+              </p>
+            </div>
+            <div :class="['grid grid-cols-2 gap-2 text-xs text-cyan-900 dark:text-cyan-100']">
+              <p>信任度 {{ relationshipState.trustScore }}</p>
+              <p>亲近度 {{ relationshipState.intimacyScore }}</p>
+              <p>紧张度 {{ relationshipState.tensionScore }}</p>
+              <p>修复压力 {{ relationshipState.repairPressure }}</p>
+            </div>
+            <div
+              v-if="recentRelationshipEvents.length > 0"
+              :class="['grid gap-1 pt-1 text-xs leading-5 text-cyan-900/90 dark:text-cyan-100/90']"
+            >
+              <p :class="['font-medium text-cyan-800 dark:text-cyan-200']">
+                最近关系事件
+              </p>
+              <p
+                v-for="event in recentRelationshipEvents"
+                :key="event.eventId"
+              >
+                {{ event.summary }}
+              </p>
+            </div>
+          </div>
+          <p
+            v-else
+            :class="['mt-2 text-sm leading-6 text-cyan-900 dark:text-cyan-100']"
+          >
+            当前关系状态仍在建立中，后续对话会逐步沉淀事件和阶段。
+          </p>
         </article>
 
         <article :class="['rounded-5 border border-amber-200 bg-amber-50 px-4 py-3 dark:border-amber-900/70 dark:bg-amber-950/25']">
@@ -138,20 +209,41 @@ const visibleRecallCandidates = computed(() => props.recallCandidates.slice(0, 3
         :class="['grid gap-3']"
       >
         <article :class="['rounded-5 border border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-900']">
-          <p :class="['text-xs uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400']">
-            角色定位
-          </p>
-          <p :class="['mt-2 text-sm leading-6 text-slate-800 dark:text-slate-200']">
-            {{ selectedLife?.selfModel.roleToUser || '尚未配置。' }}
-          </p>
-        </article>
+          <div :class="['flex items-center justify-between gap-3']">
+            <div>
+              <p :class="['text-xs uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400']">
+                核心特征
+              </p>
+              <p :class="['mt-1 text-sm text-slate-800 dark:text-slate-200']">
+                {{ selectedLife?.displayName || '当前生命' }} 的基础人格锚点
+              </p>
+            </div>
+            <button
+              :class="['rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-cyan-300 hover:text-cyan-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200']"
+              type="button"
+              @click="emit('openPersona')"
+            >
+              编辑人格
+            </button>
+          </div>
 
-        <article :class="['rounded-5 border border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-900']">
-          <p :class="['text-xs uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400']">
-            表达风格
-          </p>
-          <p :class="['mt-2 text-sm leading-6 text-slate-800 dark:text-slate-200']">
-            {{ selectedLife?.persona.communicationStyle || '尚未配置。' }}
+          <div
+            v-if="currentTraits.length > 0"
+            :class="['mt-3 flex flex-wrap gap-2']"
+          >
+            <span
+              v-for="trait in currentTraits"
+              :key="trait"
+              :class="['rounded-full bg-white px-2.5 py-1 text-[11px] text-slate-600 dark:bg-slate-950 dark:text-slate-300']"
+            >
+              {{ trait }}
+            </span>
+          </div>
+          <p
+            v-else
+            :class="['mt-3 text-sm leading-6 text-slate-600 dark:text-slate-300']"
+          >
+            当前还没有填写核心人格特征。
           </p>
         </article>
 
@@ -161,110 +253,89 @@ const visibleRecallCandidates = computed(() => props.recallCandidates.slice(0, 3
           </p>
           <div
             v-if="currentAnchors.length > 0"
-            :class="['mt-2 grid gap-2']"
+            :class="['mt-3 grid gap-2']"
           >
             <p
               v-for="anchor in currentAnchors"
               :key="anchor"
-              :class="['text-sm leading-6 text-slate-800 dark:text-slate-200']"
+              :class="['rounded-4 bg-white px-3 py-2 text-sm leading-6 text-slate-700 dark:bg-slate-950 dark:text-slate-200']"
             >
               {{ anchor }}
             </p>
           </div>
           <p
             v-else
-            :class="['mt-2 text-sm leading-6 text-slate-800 dark:text-slate-200']"
+            :class="['mt-3 text-sm leading-6 text-slate-600 dark:text-slate-300']"
           >
-            尚未配置。
+            当前还没有写入价值锚点。
           </p>
         </article>
-
-        <button
-          :class="['inline-flex items-center justify-center rounded-4 bg-cyan-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-cyan-500 disabled:cursor-not-allowed disabled:bg-slate-400']"
-          :disabled="!selectedLife"
-          type="button"
-          @click="emit('openPersona')"
-        >
-          编辑人格档案
-        </button>
       </div>
 
       <div
         v-else
         :class="['grid gap-3']"
       >
-        <div :class="['grid grid-cols-2 gap-3']">
-          <article :class="['rounded-5 border border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-900']">
-            <p :class="['text-xs text-slate-500 dark:text-slate-400']">
-              记忆总数
-            </p>
-            <p :class="['mt-2 text-2xl font-semibold text-slate-950 dark:text-slate-50']">
-              {{ memoryProfile?.totalEntries ?? 0 }}
-            </p>
-          </article>
-
-          <article :class="['rounded-5 border border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-900']">
-            <p :class="['text-xs text-slate-500 dark:text-slate-400']">
-              累计召回
-            </p>
-            <p :class="['mt-2 text-2xl font-semibold text-slate-950 dark:text-slate-50']">
-              {{ memoryProfile?.totalRecallCount ?? 0 }}
-            </p>
-          </article>
-        </div>
-
         <article :class="['rounded-5 border border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-900']">
-          <p :class="['text-xs uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400']">
-            最新事实
-          </p>
-          <p :class="['mt-2 text-sm leading-6 text-slate-800 dark:text-slate-200']">
-            {{ memoryProfile?.latestFacts[0]?.summary || '暂无。' }}
+          <div :class="['flex items-center justify-between gap-3']">
+            <div>
+              <p :class="['text-xs uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400']">
+                记忆概览
+              </p>
+              <p :class="['mt-1 text-sm text-slate-800 dark:text-slate-200']">
+                长期记忆 {{ memoryProfile?.longTermCount ?? 0 }} 条，短期记忆 {{ memoryProfile?.shortTermCount ?? 0 }} 条
+              </p>
+            </div>
+            <button
+              :class="['rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-cyan-300 hover:text-cyan-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200']"
+              type="button"
+              @click="emit('openMemory')"
+            >
+              管理记忆
+            </button>
+          </div>
+
+          <p :class="['mt-3 text-sm leading-6 text-slate-600 dark:text-slate-300']">
+            {{ memoryProfile ? `当前累计 ${memoryProfile.totalEntries} 条记忆，最近召回 ${memoryProfile.totalRecallCount} 次。` : '当前还没有形成稳定记忆画像。' }}
           </p>
         </article>
 
         <article :class="['rounded-5 border border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-900']">
           <p :class="['text-xs uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400']">
-            最新偏好
+            本轮召回
           </p>
-          <p :class="['mt-2 text-sm leading-6 text-slate-800 dark:text-slate-200']">
-            {{ memoryProfile?.latestPreferences[0]?.summary || '暂无。' }}
+          <div
+            v-if="visibleRecallCandidates.length > 0"
+            :class="['mt-3 grid gap-2']"
+          >
+            <article
+              v-for="candidate in visibleRecallCandidates"
+              :key="candidate.entry.entryId"
+              :class="['rounded-4 bg-white px-3 py-2 dark:bg-slate-950']"
+            >
+              <p :class="['text-sm font-medium text-slate-800 dark:text-slate-100']">
+                {{ candidate.entry.summary }}
+              </p>
+              <p :class="['mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400']">
+                命中分 {{ candidate.score.toFixed(1) }}，关键词 {{ candidate.keywordBoost.toFixed(1) }}，时间相关 {{ candidate.temporalRelevance.toFixed(1) }}
+              </p>
+            </article>
+          </div>
+          <p
+            v-else
+            :class="['mt-3 text-sm leading-6 text-slate-600 dark:text-slate-300']"
+          >
+            当前还没有召回记忆候选。
           </p>
         </article>
 
         <article
-          v-if="visibleRecallCandidates.length > 0"
-          :class="['rounded-5 border border-amber-200 bg-amber-50 px-4 py-3 dark:border-amber-900/70 dark:bg-amber-950/25']"
+          v-if="errorMessage"
+          :class="['rounded-5 border border-rose-200 bg-rose-50 px-4 py-3 text-sm leading-6 text-rose-700 dark:border-rose-900/70 dark:bg-rose-950/25 dark:text-rose-200']"
         >
-          <p :class="['text-xs uppercase tracking-[0.18em] text-amber-700 dark:text-amber-300']">
-            本轮命中记忆
-          </p>
-          <div :class="['mt-2 grid gap-2']">
-            <p
-              v-for="candidate in visibleRecallCandidates"
-              :key="candidate.entry.entryId"
-              :class="['text-sm leading-6 text-amber-900 dark:text-amber-100']"
-            >
-              {{ candidate.entry.summary }}
-            </p>
-          </div>
+          {{ errorMessage }}
         </article>
-
-        <button
-          :class="['inline-flex items-center justify-center rounded-4 bg-cyan-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-cyan-500 disabled:cursor-not-allowed disabled:bg-slate-400']"
-          :disabled="!selectedLife"
-          type="button"
-          @click="emit('openMemory')"
-        >
-          管理记忆
-        </button>
       </div>
-
-      <p
-        v-if="errorMessage"
-        :class="['rounded-5 bg-rose-50 px-4 py-3 text-sm leading-6 text-rose-700 dark:bg-rose-950/30 dark:text-rose-200']"
-      >
-        {{ errorMessage }}
-      </p>
     </div>
   </section>
 </template>
