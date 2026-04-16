@@ -1,0 +1,161 @@
+import type {
+  LifeRepo,
+  TemporarySessionRepo,
+  WorkspaceRepo,
+} from '@digital-life-capsule/life-core'
+import type {
+  PrivateMemoryRepo,
+} from '@digital-life-capsule/life-memory'
+
+import {
+  parseLifeRecord,
+  parseTemporarySessionRecord,
+  parseWorkspaceRecord,
+} from '@digital-life-capsule/life-core'
+import {
+  parsePrivateMemoryEntry,
+} from '@digital-life-capsule/life-memory'
+import localforage from 'localforage'
+
+type LocalForageInstance = ReturnType<typeof localforage.createInstance>
+
+const appStorageName = 'digital-life-capsule'
+
+const lifeRecordStorage = localforage.createInstance({
+  name: appStorageName,
+  storeName: 'life-records',
+})
+
+const workspaceRecordStorage = localforage.createInstance({
+  name: appStorageName,
+  storeName: 'workspace-records',
+})
+
+const temporarySessionStorage = localforage.createInstance({
+  name: appStorageName,
+  storeName: 'temporary-session-records',
+})
+
+const privateMemoryStorage = localforage.createInstance({
+  name: appStorageName,
+  storeName: 'private-memory-records',
+})
+
+/**
+ * 从 localforage 实例中读取并校验全部记录。
+ *
+ * 使用场景：
+ * - 页面初始化时恢复本地持久化记录
+ * - 在仓储边界统一完成运行时校验
+ *
+ * 约束：
+ * - 所有存储值都需要通过对应 parser 校验
+ *
+ * 返回：
+ * - 通过校验的记录数组
+ */
+async function collectValidatedRecords<T>(
+  storage: LocalForageInstance,
+  parser: (input: unknown) => T,
+): Promise<T[]> {
+  const records: T[] = []
+
+  await storage.iterate<unknown, void>((value: unknown) => {
+    records.push(parser(value))
+  })
+
+  return records
+}
+
+/**
+ * M1 本地仓储集合。
+ *
+ * 使用场景：
+ * - 为单生命工作台提供最小可运行的本地持久化能力
+ *
+ * 返回：
+ * - 已按领域对象拆分的仓储接口
+ */
+export interface M1LocalRepos {
+  lifeRepo: LifeRepo
+  workspaceRepo: WorkspaceRepo
+  sessionRepo: TemporarySessionRepo
+  privateMemoryRepo: PrivateMemoryRepo
+}
+
+/**
+ * 创建 M1 阶段使用的 localforage 仓储实现。
+ *
+ * 使用场景：
+ * - 在 `life-web` 中快速落地单生命闭环
+ * - 保持页面层与具体存储实现解耦
+ *
+ * 返回：
+ * - `M1LocalRepos`
+ */
+export function createM1LocalRepos(): M1LocalRepos {
+  return {
+    lifeRepo: {
+      async getAll() {
+        return collectValidatedRecords(lifeRecordStorage, parseLifeRecord)
+      },
+      async getById(lifeId) {
+        const record = await lifeRecordStorage.getItem<unknown>(lifeId)
+        return record ? parseLifeRecord(record) : null
+      },
+      async upsert(record) {
+        await lifeRecordStorage.setItem(record.lifeId, record)
+      },
+    },
+    workspaceRepo: {
+      async getAll() {
+        return collectValidatedRecords(workspaceRecordStorage, parseWorkspaceRecord)
+      },
+      async getById(workspaceId) {
+        const record = await workspaceRecordStorage.getItem<unknown>(workspaceId)
+        return record ? parseWorkspaceRecord(record) : null
+      },
+      async getByLifeId(lifeId) {
+        const records = await collectValidatedRecords(workspaceRecordStorage, parseWorkspaceRecord)
+        return records.find(record => record.lifeId === lifeId) ?? null
+      },
+      async upsert(record) {
+        await workspaceRecordStorage.setItem(record.workspaceId, record)
+      },
+    },
+    sessionRepo: {
+      async getAll() {
+        return collectValidatedRecords(temporarySessionStorage, parseTemporarySessionRecord)
+      },
+      async getById(sessionId) {
+        const record = await temporarySessionStorage.getItem<unknown>(sessionId)
+        return record ? parseTemporarySessionRecord(record) : null
+      },
+      async listByLifeId(lifeId) {
+        const records = await collectValidatedRecords(temporarySessionStorage, parseTemporarySessionRecord)
+        return records.filter(record => record.lifeId === lifeId)
+      },
+      async remove(sessionId) {
+        await temporarySessionStorage.removeItem(sessionId)
+      },
+      async upsert(record) {
+        await temporarySessionStorage.setItem(record.sessionId, record)
+      },
+    },
+    privateMemoryRepo: {
+      async getAll() {
+        return collectValidatedRecords(privateMemoryStorage, parsePrivateMemoryEntry)
+      },
+      async listByLifeId(lifeId) {
+        const records = await collectValidatedRecords(privateMemoryStorage, parsePrivateMemoryEntry)
+        return records.filter(record => record.lifeId === lifeId)
+      },
+      async append(entry) {
+        await privateMemoryStorage.setItem(entry.entryId, entry)
+      },
+      async upsert(entry) {
+        await privateMemoryStorage.setItem(entry.entryId, entry)
+      },
+    },
+  }
+}

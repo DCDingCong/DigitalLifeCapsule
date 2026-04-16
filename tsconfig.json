@@ -1,0 +1,9 @@
+{
+  "references": [
+    { "path": "./apps/life-web" },
+    { "path": "./packages/life-core" },
+    { "path": "./packages/life-memory" },
+    { "path": "./packages/life-importers" }
+  ],
+  "files": []
+}

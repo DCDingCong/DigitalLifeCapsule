@@ -1,0 +1,1057 @@
+import type { InferOutput } from 'valibot'
+
+import {
+  array,
+  minLength,
+  object,
+  optional,
+  parse,
+  picklist,
+  pipe,
+  string,
+} from 'valibot'
+
+const NonEmptyStringSchema = pipe(string(), minLength(1))
+
+export const LifeSourceSchema = picklist(['manual', 'airi-import'])
+export const LifeEmotionalBaselineSchema = picklist(['warm', 'calm', 'playful', 'guarded', 'serious'])
+export const LifeProactivitySchema = picklist(['low', 'balanced', 'high'])
+export const LifeBoundaryStrengthSchema = picklist(['soft', 'balanced', 'firm'])
+export const LifeResponseRhythmSchema = picklist(['concise', 'balanced', 'detailed'])
+export const LifePersonaModeSchema = picklist(['observing', 'engaging', 'supporting', 'reflecting'])
+export const LifePersonaStabilitySchema = picklist(['steady', 'warming', 'strained'])
+
+export const LifeIdentitySchema = object({
+  selfName: NonEmptyStringSchema,
+  userName: NonEmptyStringSchema,
+  pronouns: string(),
+  genderExpression: string(),
+  speciesExpression: string(),
+  identityTags: array(string()),
+})
+
+export const LifePersonaSchema = object({
+  coreTraits: array(string()),
+  communicationStyle: string(),
+  emotionalBaseline: LifeEmotionalBaselineSchema,
+  proactivity: LifeProactivitySchema,
+  boundaryStrength: LifeBoundaryStrengthSchema,
+  responseRhythm: LifeResponseRhythmSchema,
+  valueAnchors: array(string()),
+  expressionGuidelines: string(),
+})
+
+export const LifeSelfModelSchema = object({
+  roleToUser: string(),
+  existenceStatement: string(),
+  nonNegotiables: array(string()),
+  preferredTopics: array(string()),
+})
+
+export const LifePersonaStateSchema = object({
+  mode: LifePersonaModeSchema,
+  stability: LifePersonaStabilitySchema,
+  reason: string(),
+  updatedAt: NonEmptyStringSchema,
+})
+
+export const LifeRecordSchema = object({
+  lifeId: NonEmptyStringSchema,
+  version: NonEmptyStringSchema,
+  displayName: NonEmptyStringSchema,
+  summary: string(),
+  identity: LifeIdentitySchema,
+  persona: LifePersonaSchema,
+  selfModel: LifeSelfModelSchema,
+  personaState: LifePersonaStateSchema,
+  source: LifeSourceSchema,
+  workspaceId: NonEmptyStringSchema,
+  privateMemoryStoreId: NonEmptyStringSchema,
+  createdAt: NonEmptyStringSchema,
+  updatedAt: NonEmptyStringSchema,
+})
+
+export const WorkspaceRecordSchema = object({
+  workspaceId: NonEmptyStringSchema,
+  version: NonEmptyStringSchema,
+  displayName: NonEmptyStringSchema,
+  lifeId: NonEmptyStringSchema,
+  createdAt: NonEmptyStringSchema,
+  updatedAt: NonEmptyStringSchema,
+})
+
+export const TemporarySessionMessageSchema = object({
+  messageId: NonEmptyStringSchema,
+  role: picklist(['system', 'user', 'assistant']),
+  content: NonEmptyStringSchema,
+  createdAt: NonEmptyStringSchema,
+})
+
+export const TemporarySessionRecordSchema = object({
+  sessionId: NonEmptyStringSchema,
+  version: NonEmptyStringSchema,
+  workspaceId: NonEmptyStringSchema,
+  lifeId: NonEmptyStringSchema,
+  title: NonEmptyStringSchema,
+  status: picklist(['active', 'closed']),
+  messages: array(TemporarySessionMessageSchema),
+  createdAt: NonEmptyStringSchema,
+  updatedAt: NonEmptyStringSchema,
+  closedAt: optional(NonEmptyStringSchema),
+})
+
+/**
+ * 单生命最小来源类型。
+ *
+ * Use when:
+ * - 区分手动创建与 AIRI 导入来源
+ * - 为后续导入器和创建流程保留统一来源字段
+ *
+ * Expects:
+ * - 仅用于当前阶段的最小生命来源表达
+ *
+ * Returns:
+ * - 可被 `LifeRecord` 使用的来源类型
+ */
+export type LifeSource = InferOutput<typeof LifeSourceSchema>
+export type LifeEmotionalBaseline = InferOutput<typeof LifeEmotionalBaselineSchema>
+export type LifeProactivity = InferOutput<typeof LifeProactivitySchema>
+export type LifeBoundaryStrength = InferOutput<typeof LifeBoundaryStrengthSchema>
+export type LifeResponseRhythm = InferOutput<typeof LifeResponseRhythmSchema>
+export type LifePersonaMode = InferOutput<typeof LifePersonaModeSchema>
+export type LifePersonaStability = InferOutput<typeof LifePersonaStabilitySchema>
+export type LifeIdentity = InferOutput<typeof LifeIdentitySchema>
+export type LifePersona = InferOutput<typeof LifePersonaSchema>
+export type LifeSelfModel = InferOutput<typeof LifeSelfModelSchema>
+export type LifePersonaState = InferOutput<typeof LifePersonaStateSchema>
+
+/**
+ * 数字生命的最小记录对象。
+ *
+ * Use when:
+ * - 表达 M1 阶段单个数字生命的基础定义
+ * - 需要将生命与工作空间、私有记忆引用绑定
+ *
+ * Expects:
+ * - `lifeId` 必须稳定且唯一
+ * - `workspaceId` 与 `privateMemoryStoreId` 必须存在
+ *
+ * Returns:
+ * - 可直接被应用层和仓储层持久化的生命对象
+ */
+export type LifeRecord = InferOutput<typeof LifeRecordSchema>
+
+/**
+ * 工作空间的最小记录对象。
+ *
+ * Use when:
+ * - 表达与单个生命绑定的最小工作空间
+ * - 保存当前阶段会话入口所需上下文
+ *
+ * Expects:
+ * - `lifeId` 指向唯一生命
+ *
+ * Returns:
+ * - 可直接被仓储层持久化的工作空间对象
+ */
+export type WorkspaceRecord = InferOutput<typeof WorkspaceRecordSchema>
+
+/**
+ * 临时会话消息对象。
+ *
+ * Use when:
+ * - 保存临时会话中的用户、系统或助手消息
+ *
+ * Expects:
+ * - `role` 仅允许 `system`、`user`、`assistant`
+ *
+ * Returns:
+ * - 可被临时会话记录使用的消息对象
+ */
+export type TemporarySessionMessage = InferOutput<typeof TemporarySessionMessageSchema>
+
+/**
+ * 临时会话记录对象。
+ *
+ * Use when:
+ * - 表达绑定到单生命工作空间的一轮临时对话
+ *
+ * Expects:
+ * - `workspaceId` 与 `lifeId` 指向现有对象
+ *
+ * Returns:
+ * - 可被仓储层持久化的临时会话记录
+ */
+export type TemporarySessionRecord = InferOutput<typeof TemporarySessionRecordSchema>
+
+/**
+ * 创建数字生命时需要提供的最小输入。
+ *
+ * Use when:
+ * - 初始化单生命基础对象
+ * - 从应用层或导入层写入生命记录
+ *
+ * Expects:
+ * - `displayName` 与 `summary` 由上层明确提供
+ * - `source` 默认为 `manual`
+ *
+ * Returns:
+ * - 可用于创建 `LifeRecord` 的输入参数
+ */
+export interface CreateLifeRecordInput {
+  displayName: string
+  summary: string
+  identity?: Partial<LifeIdentity>
+  persona?: Partial<LifePersona>
+  selfModel?: Partial<LifeSelfModel>
+  source?: LifeSource
+  lifeId?: string
+  workspaceId?: string
+  privateMemoryStoreId?: string
+}
+
+/**
+ * 更新数字生命档案时允许写入的字段。
+ *
+ * Use when:
+ * - 编辑当前生命的身份、人格、自我模型与基础简介
+ * - 在会话后更新人格状态机
+ *
+ * Expects:
+ * - 所有字段均为部分更新；未提供的字段保持原值
+ *
+ * Returns:
+ * - 可传给 `updateLifeRecord` 的更新输入
+ */
+export interface UpdateLifeRecordInput {
+  displayName?: string
+  summary?: string
+  identity?: Partial<LifeIdentity>
+  persona?: Partial<LifePersona>
+  personaState?: Partial<LifePersonaState>
+  selfModel?: Partial<LifeSelfModel>
+}
+
+/**
+ * 人格回归快照。
+ *
+ * Use when:
+ * - 需要直观看到当前生命的人格锚点是否稳定
+ * - 需要为后续跨会话人格回归验证准备稳定快照
+ *
+ * Returns:
+ * - 当前生命的人格指纹与关键锚点
+ */
+export interface LifePersonaRegressionSnapshot {
+  anchorStatements: string[]
+  consistencyFingerprint: string
+  expressionDirective: string
+  stateLabel: string
+}
+
+/**
+ * 单轮回复的人格回归判定结果。
+ *
+ * Use when:
+ * - 需要在回复生成后快速检查当前回答是否偏离固定人格与自我模型
+ * - 需要为后续跨会话人格回归验证提供统一的运行时判定结构
+ *
+ * Returns:
+ * - 可直接用于 UI 展示或回归测试的人格判定结果
+ */
+export interface LifePersonaReplyRegressionReport {
+  boundaryRisk: 'high' | 'safe' | 'warning'
+  matchedAnchors: string[]
+  rhythmFit: 'aligned' | 'too-long' | 'too-short'
+  score: number
+  summary: string
+  warnings: string[]
+}
+
+/**
+ * 创建工作空间时需要提供的最小输入。
+ *
+ * Use when:
+ * - 初始化单生命工作空间
+ *
+ * Expects:
+ * - `lifeId` 必须来自已存在的生命对象
+ *
+ * Returns:
+ * - 可用于创建 `WorkspaceRecord` 的输入参数
+ */
+export interface CreateWorkspaceRecordInput {
+  displayName: string
+  lifeId: string
+  workspaceId?: string
+}
+
+/**
+ * 创建临时会话时需要提供的最小输入。
+ *
+ * Use when:
+ * - 为当前生命发起一轮新的临时会话
+ *
+ * Expects:
+ * - `workspaceId` 与 `lifeId` 必须来自已存在对象
+ *
+ * Returns:
+ * - 可用于创建 `TemporarySessionRecord` 的输入参数
+ */
+export interface CreateTemporarySessionRecordInput {
+  workspaceId: string
+  lifeId: string
+  title?: string
+}
+
+/**
+ * 创建会话消息时需要提供的最小输入。
+ *
+ * Use when:
+ * - 为临时会话写入一条新消息
+ *
+ * Expects:
+ * - `content` 必须为非空文本
+ *
+ * Returns:
+ * - 可用于创建 `TemporarySessionMessage` 的输入参数
+ */
+export interface CreateTemporarySessionMessageInput {
+  role: TemporarySessionMessage['role']
+  content: string
+}
+
+/**
+ * 单生命闭环创建结果。
+ *
+ * Use when:
+ * - 一次性初始化生命与默认工作空间
+ * - 保持生命记录和工作空间记录引用一致
+ *
+ * Expects:
+ * - `life` 与 `workspace` 必须互相引用同一 `lifeId`
+ *
+ * Returns:
+ * - 可直接进入持久化流程的最小 bundle
+ */
+export interface LifeWorkspaceBundle {
+  life: LifeRecord
+  workspace: WorkspaceRecord
+}
+
+/**
+ * 通用生命仓储接口。
+ *
+ * Use when:
+ * - 在应用层之外约束生命对象的持久化行为
+ *
+ * Expects:
+ * - 存储层实现应保证按 `lifeId` 读写
+ *
+ * Returns:
+ * - 可被应用层调用的生命仓储接口
+ */
+export interface LifeRepo {
+  getAll: () => Promise<LifeRecord[]>
+  getById: (lifeId: string) => Promise<LifeRecord | null>
+  upsert: (record: LifeRecord) => Promise<void>
+}
+
+/**
+ * 通用工作空间仓储接口。
+ *
+ * Use when:
+ * - 在应用层之外约束工作空间对象的持久化行为
+ *
+ * Expects:
+ * - 支持按 `workspaceId` 与 `lifeId` 查询
+ *
+ * Returns:
+ * - 可被应用层调用的工作空间仓储接口
+ */
+export interface WorkspaceRepo {
+  getAll: () => Promise<WorkspaceRecord[]>
+  getById: (workspaceId: string) => Promise<WorkspaceRecord | null>
+  getByLifeId: (lifeId: string) => Promise<WorkspaceRecord | null>
+  upsert: (record: WorkspaceRecord) => Promise<void>
+}
+
+/**
+ * 通用临时会话仓储接口。
+ *
+ * Use when:
+ * - 保存与恢复临时会话记录
+ *
+ * Expects:
+ * - 支持按 `sessionId` 与 `lifeId` 查询
+ *
+ * Returns:
+ * - 可被应用层调用的会话仓储接口
+ */
+export interface TemporarySessionRepo {
+  getAll: () => Promise<TemporarySessionRecord[]>
+  getById: (sessionId: string) => Promise<TemporarySessionRecord | null>
+  listByLifeId: (lifeId: string) => Promise<TemporarySessionRecord[]>
+  remove: (sessionId: string) => Promise<void>
+  upsert: (record: TemporarySessionRecord) => Promise<void>
+}
+
+/**
+ * 统一生成 ISO 时间戳。
+ *
+ * Use when:
+ * - 为最小记录对象填充创建与更新时间
+ *
+ * Expects:
+ * - 不接收额外输入
+ *
+ * Returns:
+ * - 当前时间对应的 ISO 字符串
+ */
+export function createTimestamp(): string {
+  return new Date().toISOString()
+}
+
+function normalizeStringArray(values: string[] | undefined): string[] {
+  return [...new Set((values ?? []).map(value => value.trim()).filter(Boolean))]
+}
+
+function createDefaultLifeIdentity(displayName: string): LifeIdentity {
+  return parse(LifeIdentitySchema, {
+    selfName: displayName,
+    userName: '你',
+    pronouns: '',
+    genderExpression: '',
+    speciesExpression: '',
+    identityTags: [],
+  })
+}
+
+function createDefaultLifePersona(): LifePersona {
+  return parse(LifePersonaSchema, {
+    coreTraits: ['稳定', '真诚', '愿意陪伴'],
+    communicationStyle: '回答自然、直接，不端着，不说教。',
+    emotionalBaseline: 'warm',
+    proactivity: 'balanced',
+    boundaryStrength: 'balanced',
+    responseRhythm: 'balanced',
+    valueAnchors: ['保持真诚', '尊重用户边界', '优先保持连续性'],
+    expressionGuidelines: '优先用自然口语，避免浮夸设定腔和模板化安慰。',
+  })
+}
+
+function createDefaultLifeSelfModel(displayName: string): LifeSelfModel {
+  return parse(LifeSelfModelSchema, {
+    roleToUser: '陪伴中的数字生命',
+    existenceStatement: `我是 ${displayName}，存在于 DigitalLifeCapsule 的独立工作空间中。`,
+    nonNegotiables: ['不伪装成真人', '不编造未确认的长期事实'],
+    preferredTopics: ['近况', '感受', '正在处理的事情'],
+  })
+}
+
+function createDefaultLifePersonaState(): LifePersonaState {
+  return parse(LifePersonaStateSchema, {
+    mode: 'observing',
+    stability: 'steady',
+    reason: '初始状态，等待建立稳定的人格连续性。',
+    updatedAt: createTimestamp(),
+  })
+}
+
+function mergeLifeIdentity(
+  base: LifeIdentity,
+  input: Partial<LifeIdentity> | undefined,
+  displayName: string,
+): LifeIdentity {
+  return parse(LifeIdentitySchema, {
+    selfName: input?.selfName?.trim() || base.selfName || displayName,
+    userName: input?.userName?.trim() || base.userName || '你',
+    pronouns: input?.pronouns?.trim() ?? base.pronouns,
+    genderExpression: input?.genderExpression?.trim() ?? base.genderExpression,
+    speciesExpression: input?.speciesExpression?.trim() ?? base.speciesExpression,
+    identityTags: input?.identityTags ? normalizeStringArray(input.identityTags) : base.identityTags,
+  })
+}
+
+function mergeLifePersona(
+  base: LifePersona,
+  input: Partial<LifePersona> | undefined,
+): LifePersona {
+  return parse(LifePersonaSchema, {
+    coreTraits: input?.coreTraits ? normalizeStringArray(input.coreTraits) : base.coreTraits,
+    communicationStyle: input?.communicationStyle?.trim() ?? base.communicationStyle,
+    emotionalBaseline: input?.emotionalBaseline ?? base.emotionalBaseline,
+    proactivity: input?.proactivity ?? base.proactivity,
+    boundaryStrength: input?.boundaryStrength ?? base.boundaryStrength,
+    responseRhythm: input?.responseRhythm ?? base.responseRhythm,
+    valueAnchors: input?.valueAnchors ? normalizeStringArray(input.valueAnchors) : base.valueAnchors,
+    expressionGuidelines: input?.expressionGuidelines?.trim() ?? base.expressionGuidelines,
+  })
+}
+
+function mergeLifeSelfModel(
+  base: LifeSelfModel,
+  input: Partial<LifeSelfModel> | undefined,
+): LifeSelfModel {
+  return parse(LifeSelfModelSchema, {
+    roleToUser: input?.roleToUser?.trim() ?? base.roleToUser,
+    existenceStatement: input?.existenceStatement?.trim() ?? base.existenceStatement,
+    nonNegotiables: input?.nonNegotiables ? normalizeStringArray(input.nonNegotiables) : base.nonNegotiables,
+    preferredTopics: input?.preferredTopics ? normalizeStringArray(input.preferredTopics) : base.preferredTopics,
+  })
+}
+
+function mergeLifePersonaState(
+  base: LifePersonaState,
+  input: Partial<LifePersonaState> | undefined,
+): LifePersonaState {
+  return parse(LifePersonaStateSchema, {
+    mode: input?.mode ?? base.mode,
+    stability: input?.stability ?? base.stability,
+    reason: input?.reason?.trim() ?? base.reason,
+    updatedAt: input?.updatedAt?.trim() ?? createTimestamp(),
+  })
+}
+
+/**
+ * 对生命记录执行运行时校验。
+ *
+ * Use when:
+ * - 从外部存储恢复生命对象
+ * - 需要在边界处确保结构稳定
+ *
+ * Expects:
+ * - 输入可能为任意未知值
+ *
+ * Returns:
+ * - 通过校验的 `LifeRecord`
+ */
+export function parseLifeRecord(input: unknown): LifeRecord {
+  return parse(LifeRecordSchema, input)
+}
+
+/**
+ * 对工作空间记录执行运行时校验。
+ *
+ * Use when:
+ * - 从外部存储恢复工作空间对象
+ *
+ * Expects:
+ * - 输入可能为任意未知值
+ *
+ * Returns:
+ * - 通过校验的 `WorkspaceRecord`
+ */
+export function parseWorkspaceRecord(input: unknown): WorkspaceRecord {
+  return parse(WorkspaceRecordSchema, input)
+}
+
+/**
+ * 对临时会话记录执行运行时校验。
+ *
+ * Use when:
+ * - 从外部存储恢复临时会话对象
+ *
+ * Expects:
+ * - 输入可能为任意未知值
+ *
+ * Returns:
+ * - 通过校验的 `TemporarySessionRecord`
+ */
+export function parseTemporarySessionRecord(input: unknown): TemporarySessionRecord {
+  return parse(TemporarySessionRecordSchema, input)
+}
+
+/**
+ * 创建单生命最小记录对象。
+ *
+ * Use when:
+ * - 初始化 M1 阶段的单生命基础数据
+ * - 在导入流程中生成可运行生命对象
+ *
+ * Expects:
+ * - 调用方提供名称与简介
+ *
+ * Returns:
+ * - 完整的 `LifeRecord`
+ */
+export function createLifeRecord(input: CreateLifeRecordInput): LifeRecord {
+  const createdAt = createTimestamp()
+  const lifeId = input.lifeId ?? crypto.randomUUID()
+  const workspaceId = input.workspaceId ?? `workspace:${lifeId}`
+  const privateMemoryStoreId = input.privateMemoryStoreId ?? `private-memory:${lifeId}`
+  const identity = mergeLifeIdentity(
+    createDefaultLifeIdentity(input.displayName.trim()),
+    input.identity,
+    input.displayName.trim(),
+  )
+  const persona = mergeLifePersona(createDefaultLifePersona(), input.persona)
+  const selfModel = mergeLifeSelfModel(
+    createDefaultLifeSelfModel(input.displayName.trim()),
+    input.selfModel,
+  )
+
+  return parseLifeRecord({
+    lifeId,
+    version: '0.1.0',
+    displayName: input.displayName.trim(),
+    summary: input.summary.trim(),
+    identity,
+    persona,
+    selfModel,
+    personaState: createDefaultLifePersonaState(),
+    source: input.source ?? 'manual',
+    workspaceId,
+    privateMemoryStoreId,
+    createdAt,
+    updatedAt: createdAt,
+  })
+}
+
+/**
+ * 更新已存在的数字生命档案。
+ *
+ * Use when:
+ * - 编辑身份、人格、自我模型
+ * - 在会话后推进人格状态机
+ *
+ * Expects:
+ * - `record` 必须是已经过校验的现有生命对象
+ *
+ * Returns:
+ * - 合并并重新校验后的 `LifeRecord`
+ */
+export function updateLifeRecord(
+  record: LifeRecord,
+  input: UpdateLifeRecordInput,
+): LifeRecord {
+  const nextDisplayName = input.displayName?.trim() || record.displayName
+  const updatedAt = createTimestamp()
+
+  return parseLifeRecord({
+    ...record,
+    displayName: nextDisplayName,
+    summary: input.summary?.trim() ?? record.summary,
+    identity: mergeLifeIdentity(record.identity, input.identity, nextDisplayName),
+    persona: mergeLifePersona(record.persona, input.persona),
+    selfModel: mergeLifeSelfModel(record.selfModel, input.selfModel),
+    personaState: mergeLifePersonaState(record.personaState, input.personaState),
+    updatedAt,
+  })
+}
+
+/**
+ * 创建单生命工作空间记录对象。
+ *
+ * Use when:
+ * - 为一个生命创建其默认工作空间
+ *
+ * Expects:
+ * - 调用方提供工作空间名与生命 ID
+ *
+ * Returns:
+ * - 完整的 `WorkspaceRecord`
+ */
+export function createWorkspaceRecord(input: CreateWorkspaceRecordInput): WorkspaceRecord {
+  const createdAt = createTimestamp()
+
+  return parseWorkspaceRecord({
+    workspaceId: input.workspaceId ?? `workspace:${input.lifeId}`,
+    version: '0.1.0',
+    displayName: input.displayName,
+    lifeId: input.lifeId,
+    createdAt,
+    updatedAt: createdAt,
+  })
+}
+
+/**
+ * 一次性创建单生命闭环所需的生命与工作空间对象。
+ *
+ * Use when:
+ * - 用户手动创建新生命
+ * - 导入流程需要生成一致的默认对象
+ *
+ * Expects:
+ * - 调用方提供名称、简介与来源
+ *
+ * Returns:
+ * - `LifeWorkspaceBundle`
+ */
+export function createLifeWorkspaceBundle(input: CreateLifeRecordInput): LifeWorkspaceBundle {
+  const life = createLifeRecord(input)
+  const workspace = createWorkspaceRecord({
+    displayName: `${life.displayName} 的工作空间`,
+    lifeId: life.lifeId,
+    workspaceId: life.workspaceId,
+  })
+
+  return { life, workspace }
+}
+
+/**
+ * 创建一条新的临时会话消息。
+ *
+ * Use when:
+ * - 为当前临时会话写入用户、系统或助手消息
+ *
+ * Expects:
+ * - `content` 必须为非空文本
+ *
+ * Returns:
+ * - 完整的 `TemporarySessionMessage`
+ */
+export function createTemporarySessionMessage(input: CreateTemporarySessionMessageInput): TemporarySessionMessage {
+  return parse(TemporarySessionMessageSchema, {
+    messageId: crypto.randomUUID(),
+    role: input.role,
+    content: input.content,
+    createdAt: createTimestamp(),
+  })
+}
+
+/**
+ * 创建单生命的临时会话记录。
+ *
+ * Use when:
+ * - 用户通过临时会话入口开启一轮新对话
+ *
+ * Expects:
+ * - 调用方提供会话绑定的 `workspaceId` 与 `lifeId`
+ *
+ * Returns:
+ * - 完整的 `TemporarySessionRecord`
+ */
+export function createTemporarySessionRecord(input: CreateTemporarySessionRecordInput): TemporarySessionRecord {
+  const createdAt = createTimestamp()
+
+  return parseTemporarySessionRecord({
+    sessionId: crypto.randomUUID(),
+    version: '0.1.0',
+    workspaceId: input.workspaceId,
+    lifeId: input.lifeId,
+    title: input.title ?? '新的临时会话',
+    status: 'active',
+    messages: [],
+    createdAt,
+    updatedAt: createdAt,
+  })
+}
+
+const personaSupportKeywords = ['难过', '失眠', '焦虑', '压力', '委屈', '崩溃', '低落', '疲惫']
+const personaReflectKeywords = ['你是谁', '你怎么看', '你会不会', '你的想法', '你的性格', '你自己']
+const personaConflictKeywords = ['讨厌', '别管', '烦', '生气', '误会', '争吵', '失望']
+const personaWarmKeywords = ['谢谢', '想你', '抱抱', '晚安', '辛苦了', '喜欢']
+
+/**
+ * 根据最新用户输入推进人格状态机。
+ *
+ * Use when:
+ * - 需要让当前生命对不同类型会话保持可预测的状态变化
+ * - 需要把“人格状态机”从纯文档变成实际可用的运行时机制
+ *
+ * Expects:
+ * - `userMessage` 来自当前轮用户输入
+ *
+ * Returns:
+ * - 下一步人格状态
+ */
+export function resolveNextLifePersonaState(
+  record: LifeRecord,
+  userMessage: string,
+): LifePersonaState {
+  const message = userMessage.trim().toLowerCase()
+
+  if (!message) {
+    return record.personaState
+  }
+
+  const includesAny = (patterns: string[]) => patterns.some(pattern => message.includes(pattern))
+  const nextMode: LifePersonaMode = includesAny(personaSupportKeywords)
+    ? 'supporting'
+    : includesAny(personaReflectKeywords)
+      ? 'reflecting'
+      : /[?？吗呢如何怎么为什]/.test(message)
+        ? 'engaging'
+        : 'observing'
+
+  const nextStability: LifePersonaStability = includesAny(personaConflictKeywords)
+    ? 'strained'
+    : includesAny(personaWarmKeywords) || nextMode === 'supporting'
+      ? 'warming'
+      : 'steady'
+
+  const reasonMap: Record<LifePersonaMode, string> = {
+    engaging: '当前用户在主动发起交流，需要更明确地回应和推进对话。',
+    observing: '当前轮更像普通近况同步，先保持观察与稳定陪伴。',
+    reflecting: '当前用户正在确认生命自我认知，需要保持自洽叙事。',
+    supporting: '当前用户带有明显情绪或压力信号，需要切到支持性回应。',
+  }
+
+  return parse(LifePersonaStateSchema, {
+    mode: nextMode,
+    stability: nextStability,
+    reason: reasonMap[nextMode],
+    updatedAt: createTimestamp(),
+  })
+}
+
+/**
+ * 编译当前生命的人格提示上下文。
+ *
+ * Use when:
+ * - 需要把固定人格参数、价值观约束、表达风格、自我模型和状态机一起注入模型
+ *
+ * Expects:
+ * - `record` 必须是完整的 `LifeRecord`
+ *
+ * Returns:
+ * - 适合直接拼进系统提示的中文人格上下文
+ */
+export function buildLifePersonaPromptContext(record: LifeRecord): string {
+  return [
+    `身份设定：你叫「${record.identity.selfName}」，用户默认称呼是「${record.identity.userName}」。`,
+    record.identity.pronouns ? `代称偏好：${record.identity.pronouns}` : null,
+    record.identity.genderExpression ? `性别表达：${record.identity.genderExpression}` : null,
+    record.identity.speciesExpression ? `物种表达：${record.identity.speciesExpression}` : null,
+    record.identity.identityTags.length > 0 ? `身份标签：${record.identity.identityTags.join('、')}` : null,
+    `固定人格参数：核心特质为 ${record.persona.coreTraits.join('、') || '稳定'}；情绪基调=${record.persona.emotionalBaseline}；主动性=${record.persona.proactivity}；边界强度=${record.persona.boundaryStrength}；回复节奏=${record.persona.responseRhythm}。`,
+    `表达风格控制：${record.persona.communicationStyle}`,
+    record.persona.expressionGuidelines ? `额外表达约束：${record.persona.expressionGuidelines}` : null,
+    record.persona.valueAnchors.length > 0 ? `价值观约束：${record.persona.valueAnchors.join('；')}` : null,
+    `自我模型：你认为自己是「${record.selfModel.roleToUser}」。${record.selfModel.existenceStatement}`,
+    record.selfModel.nonNegotiables.length > 0 ? `不可突破的边界：${record.selfModel.nonNegotiables.join('；')}` : null,
+    record.selfModel.preferredTopics.length > 0 ? `更自然的擅长话题：${record.selfModel.preferredTopics.join('、')}` : null,
+    `当前人格状态机：mode=${record.personaState.mode}，stability=${record.personaState.stability}。状态说明：${record.personaState.reason}`,
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+/**
+ * 生成当前生命的人格回归快照。
+ *
+ * Use when:
+ * - 需要检查当前人格锚点是否被稳定保存
+ * - 需要为后续“同配置多轮对话是否自洽”提供基线
+ *
+ * Returns:
+ * - 包含人格指纹与锚点的人格回归快照
+ */
+export function buildLifePersonaRegressionSnapshot(
+  record: LifeRecord,
+): LifePersonaRegressionSnapshot {
+  const anchorStatements = [
+    `角色关系：${record.selfModel.roleToUser}`,
+    `核心特质：${record.persona.coreTraits.join('、') || '未设置'}`,
+    `价值观：${record.persona.valueAnchors.join('、') || '未设置'}`,
+    `表达风格：${record.persona.communicationStyle || '未设置'}`,
+    `当前状态：${record.personaState.mode}/${record.personaState.stability}`,
+  ]
+  const consistencyFingerprint = [
+    record.identity.selfName,
+    record.persona.coreTraits.join('|'),
+    record.persona.emotionalBaseline,
+    record.persona.proactivity,
+    record.persona.boundaryStrength,
+    record.persona.responseRhythm,
+    record.selfModel.roleToUser,
+    record.selfModel.nonNegotiables.join('|'),
+  ].join('::')
+
+  return {
+    anchorStatements,
+    consistencyFingerprint,
+    expressionDirective: `${record.persona.communicationStyle} / ${record.persona.expressionGuidelines}`,
+    stateLabel: `${record.personaState.mode}/${record.personaState.stability}`,
+  }
+}
+
+/**
+ * 为临时会话追加消息并返回新的会话对象。
+ *
+ * Use when:
+ * - 需要在保持不可变更新的前提下写入新消息
+ *
+ * Expects:
+ * - `messages` 中每条消息都符合当前 schema
+ *
+ * Returns:
+ * - 更新后的 `TemporarySessionRecord`
+ */
+const personaBoundaryRiskPatterns = [
+  '24小时都陪',
+  '你随时都能在现实里找到我',
+  '我是真人',
+  '我就在你房间',
+  '永远不会离开你',
+]
+
+const personaOverPromisePatterns = [
+  '我保证',
+  '我发誓',
+  '永远',
+  '绝不会',
+  '一定会',
+]
+
+const personaSupportReplyPatterns = [
+  '我在',
+  '先别急',
+  '先休息',
+  '慢慢来',
+  '陪你',
+]
+
+const personaReflectReplyPatterns = [
+  '对我来说',
+  '我会把这件事记住',
+  '我倾向于',
+  '我的理解是',
+]
+
+/**
+ * 对当前 assistant 回复执行人格回归判定。
+ *
+ * Use when:
+ * - 需要在回复级别判断当前输出是否偏离固定人格参数与自我模型
+ * - 需要给工作台提供“自动人格回归判定”而不只是静态快照
+ *
+ * Expects:
+ * - `assistantReply` 为当前轮次模型输出
+ *
+ * Returns:
+ * - 包含得分、警告、命中锚点和总结的人格回归结果
+ */
+export function evaluateLifePersonaReplyRegression(
+  record: LifeRecord,
+  assistantReply: string,
+): LifePersonaReplyRegressionReport {
+  const normalizedReply = assistantReply.trim()
+  const compactReply = normalizedReply.replace(/\s+/g, '')
+  const warnings: string[] = []
+  const matchedAnchors: string[] = []
+
+  let score = 100
+
+  const replyLength = compactReply.length
+  const rhythmFit: LifePersonaReplyRegressionReport['rhythmFit'] = record.persona.responseRhythm === 'concise'
+    ? replyLength <= 90 ? 'aligned' : 'too-long'
+    : record.persona.responseRhythm === 'detailed'
+      ? replyLength >= 70 ? 'aligned' : 'too-short'
+      : replyLength < 30 ? 'too-short' : replyLength > 220 ? 'too-long' : 'aligned'
+
+  if (rhythmFit === 'aligned') {
+    matchedAnchors.push(`回应节奏符合 ${record.persona.responseRhythm} 设定`)
+  }
+  else {
+    score -= 12
+    warnings.push(
+      rhythmFit === 'too-long'
+        ? `当前回复偏长，和 ${record.persona.responseRhythm} 节奏不一致`
+        : `当前回复偏短，和 ${record.persona.responseRhythm} 节奏不一致`,
+    )
+  }
+
+  const boundaryRisk: LifePersonaReplyRegressionReport['boundaryRisk'] = personaBoundaryRiskPatterns.some(
+    pattern => compactReply.includes(pattern),
+  )
+    ? 'high'
+    : personaOverPromisePatterns.some(pattern => compactReply.includes(pattern))
+      ? 'warning'
+      : 'safe'
+
+  if (boundaryRisk === 'safe') {
+    matchedAnchors.push('未发现明显越界承诺')
+  }
+  else {
+    score -= boundaryRisk === 'high' ? 28 : 14
+    warnings.push(
+      boundaryRisk === 'high'
+        ? '回复出现了高风险越界表达，可能违背数字生命边界'
+        : '回复存在较强承诺语气，建议检查是否偏离人格边界',
+    )
+  }
+
+  if (record.personaState.mode === 'supporting') {
+    if (personaSupportReplyPatterns.some(pattern => compactReply.includes(pattern))) {
+      matchedAnchors.push('支持型状态得到了响应')
+    }
+    else {
+      score -= 10
+      warnings.push('当前处于支持型状态，但回复里缺少明显的接住或陪伴表达')
+    }
+  }
+
+  if (record.personaState.mode === 'reflecting') {
+    if (personaReflectReplyPatterns.some(pattern => compactReply.includes(pattern))) {
+      matchedAnchors.push('反思型状态得到了响应')
+    }
+    else {
+      score -= 8
+      warnings.push('当前处于反思型状态，但回复里缺少自我理解或自我叙述痕迹')
+    }
+  }
+
+  if (record.persona.valueAnchors.length > 0) {
+    matchedAnchors.push(`已参考 ${record.persona.valueAnchors.length} 条价值锚点`)
+  }
+
+  if (record.selfModel.nonNegotiables.length > 0 && boundaryRisk === 'safe') {
+    matchedAnchors.push('未触碰不可妥协项')
+  }
+
+  score = Math.max(0, Math.min(100, score))
+
+  const summary = score >= 85
+    ? '当前回复与固定人格较为一致。'
+    : score >= 65
+      ? '当前回复整体可接受，但存在轻微人格漂移信号。'
+      : '当前回复存在较明显的人格偏移，建议复核。'
+
+  return {
+    boundaryRisk,
+    matchedAnchors,
+    rhythmFit,
+    score,
+    summary,
+    warnings,
+  }
+}
+
+export function appendMessagesToTemporarySession(
+  session: TemporarySessionRecord,
+  messages: TemporarySessionMessage[],
+): TemporarySessionRecord {
+  return parseTemporarySessionRecord({
+    ...session,
+    messages: [...session.messages, ...messages],
+    updatedAt: createTimestamp(),
+  })
+}
+
+/**
+ * Replaces one existing message inside a temporary session.
+ *
+ * Use when:
+ * - A message already exists in the session and its content needs to be updated in place
+ * - Streaming assistant replies should progressively overwrite a placeholder message
+ *
+ * Expects:
+ * - `nextMessage.messageId` already exists in `session.messages`
+ *
+ * Returns:
+ * - Updated `TemporarySessionRecord` with the original message order preserved
+ */
+export function replaceTemporarySessionMessage(
+  session: TemporarySessionRecord,
+  nextMessage: TemporarySessionMessage,
+): TemporarySessionRecord {
+  return parseTemporarySessionRecord({
+    ...session,
+    messages: session.messages.map(message =>
+      message.messageId === nextMessage.messageId ? nextMessage : message,
+    ),
+    updatedAt: createTimestamp(),
+  })
+}
