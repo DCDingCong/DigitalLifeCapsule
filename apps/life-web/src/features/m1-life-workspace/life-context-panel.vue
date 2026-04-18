@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import type { LifeRecord, ProactiveInteractionTaskRecord, WorkspaceRecord } from '@digital-life-capsule/life-core'
+import type {
+  LifePersonaRegressionTrendReport,
+  LifePersonaReplyRegressionRecord,
+  LifeRecord,
+  ProactiveInteractionTaskRecord,
+  WorkspaceRecord,
+} from '@digital-life-capsule/life-core'
 import type { LifeMemoryProfile, MemoryRecallCandidate } from '@digital-life-capsule/life-memory'
 import type {
   RelationshipEventRecord,
@@ -9,6 +15,7 @@ import type {
   RelationshipStateRecord,
 } from '@digital-life-capsule/life-relationship'
 import type { M1ArkAssistantStreamResult } from './m1-ark-client'
+import type { M1MemoryRagReport } from './m1-memory-rag'
 
 import {
   describeRelationshipEventImpact,
@@ -28,11 +35,15 @@ type ContextTab = 'memory' | 'overview' | 'persona'
 interface Props {
   errorMessage?: null | string
   lastAssistantStreamResult?: M1ArkAssistantStreamResult | null
+  latestPersonaRegression?: LifePersonaReplyRegressionRecord | null
   memoryProfile: LifeMemoryProfile | null
+  personaRegressionTrend?: LifePersonaRegressionTrendReport | null
   proactiveSchedulerLastTickAt?: null | string
   proactiveTasks?: ProactiveInteractionTaskRecord[]
   recallCandidates?: MemoryRecallCandidate[]
   recallQuery?: string
+  recallReport?: M1MemoryRagReport | null
+  recallReports?: M1MemoryRagReport[]
   relationshipEvents?: RelationshipEventRecord[]
   relationshipState?: RelationshipStateRecord | null
   selectedLife: LifeRecord | null
@@ -43,10 +54,14 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {
   errorMessage: null,
   lastAssistantStreamResult: null,
+  latestPersonaRegression: null,
   proactiveSchedulerLastTickAt: null,
+  personaRegressionTrend: null,
   proactiveTasks: () => [],
   recallCandidates: () => [],
   recallQuery: '',
+  recallReport: null,
+  recallReports: () => [],
   relationshipEvents: () => [],
   relationshipState: null,
   statusMessage: '',
@@ -77,6 +92,7 @@ const relationshipStageLabels: Record<RelationshipStage, string> = {
 const currentTraits = computed(() => props.selectedLife?.persona.coreTraits.slice(0, 3) ?? [])
 const currentAnchors = computed(() => props.selectedLife?.persona.valueAnchors.slice(0, 3) ?? [])
 const visibleRecallCandidates = computed(() => props.recallCandidates.slice(0, 3))
+const visibleRecallReports = computed(() => props.recallReports.slice(0, 4))
 const visibleProactiveTasks = computed(() => props.proactiveTasks.slice(0, 3))
 const recentRelationshipEvents = computed(() => props.relationshipEvents.slice(0, 3))
 const relationshipStageExplanation = computed<RelationshipStageExplanation>(() =>
@@ -109,6 +125,61 @@ function resolveStreamStatusLabel(result: M1ArkAssistantStreamResult | null): st
   }
 
   return result.status === 'completed' ? '已完成' : '已中断'
+}
+
+function resolvePersonaRegressionScoreTone(score: number): string {
+  if (score >= 85) {
+    return '稳定'
+  }
+
+  if (score >= 65) {
+    return '轻微偏移'
+  }
+
+  return '需复核'
+}
+
+function resolvePersonaRegressionBoundaryLabel(
+  value: LifePersonaReplyRegressionRecord['boundaryRisk'],
+): string {
+  return value === 'safe'
+    ? '边界安全'
+    : value === 'warning'
+      ? '边界预警'
+      : '边界高风险'
+}
+
+function resolvePersonaRegressionRhythmLabel(
+  value: LifePersonaReplyRegressionRecord['rhythmFit'],
+): string {
+  return value === 'aligned'
+    ? '节奏一致'
+    : value === 'too-long'
+      ? '回复偏长'
+      : '回复偏短'
+}
+function resolvePersonaTrendLevelLabel(
+  value: LifePersonaRegressionTrendReport['driftLevel'],
+): string {
+  return value === 'stable'
+    ? '整体稳定'
+    : value === 'watch'
+      ? '持续观察'
+      : '需要纠偏'
+}
+
+function resolveRecallSourceLabel(value: M1MemoryRagReport['retrievedSource']): string {
+  return value === 'duckdb'
+    ? 'DuckDB 标量召回'
+    : value === 'vector'
+      ? '向量召回'
+      : value === 'hybrid'
+        ? '混合召回'
+        : '内存回退'
+}
+
+function resolveEmbeddingSourceLabel(value: M1MemoryRagReport['embeddingSource']): string {
+  return value === 'external' ? '真实 embedding' : '本地 fallback'
 }
 </script>
 
@@ -397,6 +468,105 @@ function resolveStreamStatusLabel(result: M1ArkAssistantStreamResult | null): st
             当前还没有写入价值锚点。
           </p>
         </article>
+
+        <article :class="['rounded-5 border border-violet-200 bg-violet-50 px-4 py-3 dark:border-violet-900/70 dark:bg-violet-950/25']">
+          <div :class="['flex items-start justify-between gap-3']">
+            <div>
+              <p :class="['text-xs uppercase tracking-[0.18em] text-violet-700 dark:text-violet-300']">
+                最近一次人格回归
+              </p>
+              <p :class="['mt-1 text-sm text-violet-900 dark:text-violet-100']">
+                {{ latestPersonaRegression ? latestPersonaRegression.summary : '当前还没有完成一轮可供分析的人格回归。' }}
+              </p>
+            </div>
+            <div
+              v-if="latestPersonaRegression"
+              :class="['rounded-full bg-white px-3 py-1 text-xs font-medium text-violet-700 dark:bg-slate-950 dark:text-violet-200']"
+            >
+              {{ latestPersonaRegression.score }} 分 · {{ resolvePersonaRegressionScoreTone(latestPersonaRegression.score) }}
+            </div>
+          </div>
+
+          <div
+            v-if="latestPersonaRegression"
+            :class="['mt-3 grid gap-2']"
+          >
+            <div :class="['grid gap-1 rounded-4 bg-white/75 px-3 py-2 text-xs leading-5 text-violet-950 dark:bg-slate-950/40 dark:text-violet-50']">
+              <p>边界：{{ resolvePersonaRegressionBoundaryLabel(latestPersonaRegression.boundaryRisk) }}</p>
+              <p>节奏：{{ resolvePersonaRegressionRhythmLabel(latestPersonaRegression.rhythmFit) }}</p>
+              <p>评估时间：{{ formatTimestamp(latestPersonaRegression.evaluatedAt) }}</p>
+              <p>回复片段：{{ latestPersonaRegression.replyExcerpt || '暂无' }}</p>
+            </div>
+
+            <div
+              v-if="latestPersonaRegression.warnings.length > 0"
+              :class="['grid gap-1 rounded-4 bg-violet-100/70 px-3 py-2 text-xs leading-5 text-violet-950 dark:bg-violet-950/35 dark:text-violet-50']"
+            >
+              <p :class="['font-medium text-violet-800 dark:text-violet-200']">
+                需要关注
+              </p>
+              <p
+                v-for="warning in latestPersonaRegression.warnings.slice(0, 3)"
+                :key="warning"
+              >
+                {{ warning }}
+              </p>
+            </div>
+
+            <div
+              v-if="latestPersonaRegression.matchedAnchors.length > 0"
+              :class="['grid gap-1 rounded-4 bg-white/75 px-3 py-2 text-xs leading-5 text-violet-950 dark:bg-slate-950/40 dark:text-violet-50']"
+            >
+              <p :class="['font-medium text-violet-800 dark:text-violet-200']">
+                命中的人格锚点
+              </p>
+              <p
+                v-for="anchor in latestPersonaRegression.matchedAnchors.slice(0, 3)"
+                :key="anchor"
+              >
+                {{ anchor }}
+              </p>
+            </div>
+          </div>
+
+          <div
+            v-if="personaRegressionTrend"
+            :class="['mt-3 grid gap-2 rounded-4 bg-white/75 px-3 py-3 text-xs leading-5 text-violet-950 dark:bg-slate-950/40 dark:text-violet-50']"
+          >
+            <div :class="['flex items-center justify-between gap-3']">
+              <p :class="['font-medium text-violet-800 dark:text-violet-200']">
+                跨会话趋势
+              </p>
+              <p :class="['rounded-full bg-violet-100 px-2.5 py-1 text-[11px] text-violet-800 dark:bg-violet-900/60 dark:text-violet-100']">
+                {{ resolvePersonaTrendLevelLabel(personaRegressionTrend.driftLevel) }}
+              </p>
+            </div>
+            <p>{{ personaRegressionTrend.summary }}</p>
+            <div :class="['grid grid-cols-2 gap-2']">
+              <p>样本：{{ personaRegressionTrend.sampleCount }} 场</p>
+              <p>平均：{{ personaRegressionTrend.averageScore }} 分</p>
+              <p>最近：{{ personaRegressionTrend.latestScore ?? '暂无' }}</p>
+              <p>预警：{{ personaRegressionTrend.totalWarningCount }} 条</p>
+            </div>
+            <p v-if="personaRegressionTrend.recentDelta !== null">
+              趋势变化：{{ personaRegressionTrend.recentDelta > 0 ? '+' : '' }}{{ personaRegressionTrend.recentDelta }} 分
+            </p>
+            <div
+              v-if="personaRegressionTrend.topWarnings.length > 0"
+              :class="['grid gap-1 rounded-4 bg-violet-100/70 px-3 py-2 dark:bg-violet-950/35']"
+            >
+              <p :class="['font-medium text-violet-800 dark:text-violet-200']">
+                高频预警
+              </p>
+              <p
+                v-for="warning in personaRegressionTrend.topWarnings"
+                :key="warning"
+              >
+                {{ warning }}
+              </p>
+            </div>
+          </div>
+        </article>
       </div>
 
       <div
@@ -428,28 +598,82 @@ function resolveStreamStatusLabel(result: M1ArkAssistantStreamResult | null): st
         </article>
 
         <article :class="['rounded-5 border border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-900']">
-          <p :class="['text-xs uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400']">
-            本轮召回
-          </p>
+          <div :class="['flex items-start justify-between gap-3']">
+            <div>
+              <p :class="['text-xs uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400']">
+                本轮召回
+              </p>
+              <p :class="['mt-1 text-sm text-slate-800 dark:text-slate-200']">
+                {{ recallReport ? resolveRecallSourceLabel(recallReport.retrievedSource) : '当前还没有可用召回报告。' }}
+              </p>
+            </div>
+            <div
+              v-if="recallReport"
+              :class="['rounded-full bg-white px-3 py-1 text-[11px] font-medium text-slate-600 dark:bg-slate-950 dark:text-slate-300']"
+            >
+              {{ recallReport.finalCandidateCount }} / {{ recallReport.rerankLimit }}
+            </div>
+          </div>
+
           <div
-            v-if="visibleRecallCandidates.length > 0"
+            v-if="recallReport"
             :class="['mt-3 grid gap-2']"
           >
+            <div :class="['grid grid-cols-2 gap-2 rounded-4 bg-white px-3 py-2 text-xs leading-5 text-slate-600 dark:bg-slate-950 dark:text-slate-300']">
+              <p>标量池：{{ recallReport.scalarPoolSize }}</p>
+              <p>向量池：{{ recallReport.vectorPoolSize }}</p>
+              <p>合并池：{{ recallReport.mergedPoolSize }}</p>
+              <p>回退：{{ recallReport.fallbackUsed ? '是' : '否' }}</p>
+              <p>向量源：{{ resolveEmbeddingSourceLabel(recallReport.embeddingSource) }}</p>
+              <p>模型：{{ recallReport.embeddingModel ?? '未配置' }}</p>
+            </div>
+
+            <p
+              v-if="recallReport.retrievedTerms.length > 0"
+              :class="['text-xs leading-5 text-slate-500 dark:text-slate-400']"
+            >
+              检索词：{{ recallReport.retrievedTerms.join('、') }}
+            </p>
+
             <article
-              v-for="candidate in visibleRecallCandidates"
-              :key="candidate.entry.entryId"
+              v-for="entry in recallReport.topEntries.slice(0, 3)"
+              :key="entry.entryId"
               :class="['rounded-4 bg-white px-3 py-2 dark:bg-slate-950']"
             >
-              <p :class="['text-sm font-medium text-slate-800 dark:text-slate-100']">
-                {{ candidate.entry.summary }}
-              </p>
+              <div :class="['flex items-start justify-between gap-3']">
+                <p :class="['text-sm font-medium text-slate-800 dark:text-slate-100']">
+                  {{ entry.summary }}
+                </p>
+                <span :class="['rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600 dark:bg-slate-900 dark:text-slate-300']">
+                  {{ resolveRecallSourceLabel(entry.retrievalSource) }}
+                </span>
+              </div>
               <p :class="['mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400']">
-                命中分 {{ candidate.score.toFixed(1) }}，关键词 {{ candidate.keywordBoost.toFixed(1) }}，时间相关 {{ candidate.temporalRelevance.toFixed(1) }}
+                最终 {{ entry.finalScore.toFixed(1) }} / rerank {{ entry.rerankScore.toFixed(1) }} / 向量 {{ entry.vectorSimilarity.toFixed(2) }}
+              </p>
+              <p :class="['text-xs leading-5 text-slate-500 dark:text-slate-400']">
+                当前分 {{ entry.currentScore.toFixed(1) }} / 召回 {{ entry.retrievalCount }} 次 / 命中 {{ entry.matchedKeywords.join('、') || '无' }}
               </p>
             </article>
+
+            <div
+              v-if="visibleRecallReports.length > 1"
+              :class="['grid gap-1 rounded-4 border border-dashed border-slate-200 bg-white/70 px-3 py-2 text-xs leading-5 text-slate-500 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-300']"
+            >
+              <p :class="['font-medium text-slate-700 dark:text-slate-200']">
+                最近召回日志
+              </p>
+              <p
+                v-for="report in visibleRecallReports.slice(1)"
+                :key="report.generatedAt"
+              >
+                {{ formatTimestamp(report.generatedAt) }} · {{ resolveRecallSourceLabel(report.retrievedSource) }} · {{ report.query }}
+              </p>
+            </div>
           </div>
+
           <p
-            v-else
+            v-else-if="visibleRecallCandidates.length === 0"
             :class="['mt-3 text-sm leading-6 text-slate-600 dark:text-slate-300']"
           >
             当前还没有召回记忆候选。

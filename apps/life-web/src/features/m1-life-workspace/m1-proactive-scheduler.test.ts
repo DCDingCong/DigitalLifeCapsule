@@ -9,11 +9,13 @@ import { createPrivateMemoryEntry } from '@digital-life-capsule/life-memory'
 import { describe, expect, it } from 'vitest'
 
 import {
+  cancelProactiveTask,
   evaluateDueProactiveTask,
   maybeCreateMemoryFollowUpTask,
   maybeCreateScheduledCheckInTask,
   maybeCreateSessionReopenTask,
   resolveLatestLifeProactiveApprovalAt,
+  resolveProactiveTaskFailure,
 } from './m1-proactive-scheduler'
 
 describe('m1 proactive scheduler', () => {
@@ -177,5 +179,112 @@ describe('m1 proactive scheduler', () => {
     expect(decision.decision).toBe('ready')
     expect(decision.task.status).toBe('ready')
     expect(decision.task.readyAt).toBe('2026-04-16T10:30:00.000Z')
+  })
+
+  it('requeues a failed proactive task before reaching max attempts', () => {
+    const life = createLifeRecord({
+      displayName: 'Retry Life',
+      summary: '用于验证主动任务重试。',
+    })
+    const runningTask = {
+      ...createProactiveInteractionTask({
+        lifeId: life.lifeId,
+        reason: '尝试主动跟进用户近况。',
+        source: 'follow-up',
+        trigger: 'memory-follow-up',
+      }),
+      attempts: 1,
+      status: 'running' as const,
+      updatedAt: '2026-04-16T10:00:00.000Z',
+    }
+
+    const nextTask = resolveProactiveTaskFailure(runningTask, {
+      errorMessage: '网络连接中断。',
+      now: new Date('2026-04-16T10:05:00.000Z'),
+    })
+
+    expect(nextTask.status).toBe('queued')
+    expect(nextTask.lastError).toBe('网络连接中断。')
+    expect(nextTask.nextRunAt).toBe('2026-04-16T10:15:00.000Z')
+    expect(nextTask.lastPolicyDecision).toContain('重试')
+  })
+
+  it('marks a proactive task as failed after max attempts are exhausted', () => {
+    const life = createLifeRecord({
+      displayName: 'Retry Limit Life',
+      summary: '用于验证重试终态。',
+    })
+    const exhaustedTask = {
+      ...createProactiveInteractionTask({
+        lifeId: life.lifeId,
+        maxAttempts: 3,
+        reason: '尝试固定时段问候。',
+        source: 'scheduled',
+        trigger: 'scheduled-check-in',
+      }),
+      attempts: 3,
+      status: 'running' as const,
+      updatedAt: '2026-04-16T10:00:00.000Z',
+    }
+
+    const nextTask = resolveProactiveTaskFailure(exhaustedTask, {
+      errorMessage: '模型网关连续失败。',
+      now: new Date('2026-04-16T10:05:00.000Z'),
+    })
+
+    expect(nextTask.status).toBe('failed')
+    expect(nextTask.lastError).toBe('模型网关连续失败。')
+    expect(nextTask.lastPolicyDecision).toContain('最大重试次数')
+  })
+
+  it('cancels a queued task when newer user interaction makes it stale', () => {
+    const life = createLifeRecord({
+      displayName: 'Cancel Life',
+      summary: '用于验证过期主动任务撤回。',
+    })
+    const queuedTask = {
+      ...createProactiveInteractionTask({
+        lifeId: life.lifeId,
+        nextRunAt: '2026-04-16T10:00:00.000Z',
+        reason: '准备在固定时段主动问候。',
+        source: 'scheduled',
+        trigger: 'scheduled-check-in',
+      }),
+      createdAt: '2026-04-16T09:00:00.000Z',
+      updatedAt: '2026-04-16T09:00:00.000Z',
+    }
+
+    const decision = evaluateDueProactiveTask(queuedTask, {
+      allLifeTasks: [queuedTask],
+      latestInteractionAt: '2026-04-16T09:30:00.000Z',
+      life,
+      now: new Date('2026-04-16T10:00:00.000Z'),
+      relationshipState: null,
+    })
+
+    expect(decision.decision).toBe('cancelled')
+    expect(decision.task.status).toBe('cancelled')
+    expect(decision.task.lastPolicyDecision).toContain('新的互动')
+  })
+
+  it('cancels pending proactive tasks with a readable reason', () => {
+    const life = createLifeRecord({
+      displayName: 'Cancel Reason Life',
+      summary: '用于验证撤回原因记录。',
+    })
+    const queuedTask = createProactiveInteractionTask({
+      lifeId: life.lifeId,
+      reason: '等待主动投递。',
+      source: 'scheduled',
+      trigger: 'session-reopen',
+    })
+
+    const cancelledTask = cancelProactiveTask(queuedTask, {
+      now: new Date('2026-04-16T12:00:00.000Z'),
+      reason: '用户已经主动开始新的会话，撤回旧主动任务。',
+    })
+
+    expect(cancelledTask.status).toBe('cancelled')
+    expect(cancelledTask.lastPolicyDecision).toContain('撤回')
   })
 })

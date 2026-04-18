@@ -32,6 +32,9 @@ importers:
       '@digital-life-capsule/life-memory':
         specifier: workspace:*
         version: link:../../packages/life-memory
+      '@digital-life-capsule/life-memory-duckdb':
+        specifier: workspace:*
+        version: link:../../packages/life-memory-duckdb
       '@digital-life-capsule/life-relationship':
         specifier: workspace:*
         version: link:../../packages/life-relationship

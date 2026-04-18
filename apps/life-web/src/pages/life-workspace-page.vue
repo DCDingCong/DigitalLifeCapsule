@@ -4,18 +4,19 @@ import type { CreatePrivateMemoryEntryInput } from '@digital-life-capsule/life-m
 
 import type { CreateLifeFormSubmitPayload } from '@/features/m1-life-workspace/life-create-form.vue'
 import { storeToRefs } from 'pinia'
-import { computed, onMounted, shallowRef } from 'vue'
+import { computed, defineAsyncComponent, onMounted, shallowRef } from 'vue'
 
-import AiriImportForm from '@/features/m1-life-workspace/airi-import-form.vue'
 import LifeContextPanel from '@/features/m1-life-workspace/life-context-panel.vue'
-import LifeCreateForm from '@/features/m1-life-workspace/life-create-form.vue'
 import LifeListPanel from '@/features/m1-life-workspace/life-list-panel.vue'
-import LifePersonaPanel from '@/features/m1-life-workspace/life-persona-panel.vue'
-import MemoryPanel from '@/features/m1-life-workspace/memory-panel.vue'
 import SessionListPanel from '@/features/m1-life-workspace/session-list-panel.vue'
 import TemporarySessionPanel from '@/features/m1-life-workspace/temporary-session-panel.vue'
 import { useM1LifeWorkspaceStore } from '@/features/m1-life-workspace/use-m1-life-workspace-store'
-import WorkspaceModal from '@/features/m1-life-workspace/workspace-modal.vue'
+
+const AiriImportForm = defineAsyncComponent(() => import('@/features/m1-life-workspace/airi-import-form.vue'))
+const LifeCreateForm = defineAsyncComponent(() => import('@/features/m1-life-workspace/life-create-form.vue'))
+const LifePersonaPanel = defineAsyncComponent(() => import('@/features/m1-life-workspace/life-persona-panel.vue'))
+const MemoryPanel = defineAsyncComponent(() => import('@/features/m1-life-workspace/memory-panel.vue'))
+const WorkspaceModal = defineAsyncComponent(() => import('@/features/m1-life-workspace/workspace-modal.vue'))
 
 type MemorySubmitPayload = Omit<CreatePrivateMemoryEntryInput, 'lifeId'>
 type WorkspaceOverlay = 'create' | 'import' | 'memory' | 'persona' | null
@@ -32,9 +33,13 @@ const {
   lifeRecords,
   latestRecallCandidates,
   latestRecallQuery,
+  latestRecallReport,
   proactiveSchedulerLastTickAt,
+  recentRecallReports,
   selectedLife,
   selectedLifeId,
+  selectedLifeLatestPersonaRegression,
+  selectedLifePersonaRegressionTrend,
   selectedLifeMemoryEntries,
   selectedLifeMemoryProfile,
   selectedLifeProactiveTasks,
@@ -213,8 +218,12 @@ onMounted(() => {
           :proactive-tasks="selectedLifeProactiveTasks"
           :recall-candidates="latestRecallCandidates"
           :recall-query="latestRecallQuery"
+          :recall-report="latestRecallReport"
+          :recall-reports="recentRecallReports"
           :relationship-events="selectedLifeRelationshipEvents"
           :relationship-state="selectedLifeRelationshipState"
+          :latest-persona-regression="selectedLifeLatestPersonaRegression"
+          :persona-regression-trend="selectedLifePersonaRegressionTrend"
           :selected-life="selectedLife"
           :selected-workspace="selectedWorkspace"
           :status-message="statusMessage"

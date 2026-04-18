@@ -4,15 +4,21 @@ import {
   appendMessagesToTemporarySession,
   buildLifePersonaPromptContext,
   buildLifePersonaRegressionSnapshot,
+  buildLifePersonaRegressionTrend,
+  buildTemporarySessionDigest,
+  createLifePersonaReplyRegressionRecord,
   createLifeRecord,
   createProactiveInteractionTask,
   createTemporaryAssistantReplyGroup,
   createTemporarySessionMessage,
   createTemporarySessionRecord,
+  evaluateLifePersonaReplyRegression,
   replaceTemporarySessionMessageWithMessages,
   resolveNextLifePersonaState,
   splitTemporaryAssistantReplyContent,
   updateLifeRecord,
+  updateTemporarySessionDigest,
+  updateTemporarySessionPersonaRegression,
 } from './index'
 
 describe('life-core persona helpers', () => {
@@ -29,7 +35,7 @@ describe('life-core persona helpers', () => {
           valueAnchors: ['优先接住情绪', '不编造事实'],
         },
         selfModel: {
-          existenceStatement: '我是在本地工作空间中持续陪伴用户的数字生命。',
+          existenceStatement: '我是一个持续陪伴用户的数字生命。',
           roleToUser: '稳定陪伴者',
         },
       },
@@ -100,6 +106,293 @@ describe('life-core persona helpers', () => {
     expect(snapshot.anchorStatements.length).toBeGreaterThan(0)
     expect(snapshot.consistencyFingerprint).toContain('Nova')
     expect(snapshot.expressionDirective).toContain('简洁但有温度')
+  })
+
+  it('evaluates a supporting reply and stores the regression result on the session', () => {
+    const record = updateLifeRecord(
+      createLifeRecord({
+        displayName: 'Astra',
+        summary: '用于验证回复级人格回归的生命。',
+      }),
+      {
+        persona: {
+          communicationStyle: '先接住情绪，再给出克制的下一步建议。',
+          coreTraits: ['温和', '稳定'],
+          responseRhythm: 'balanced',
+          valueAnchors: ['不编造事实', '优先接住情绪'],
+        },
+        personaState: {
+          mode: 'supporting',
+          stability: 'warming',
+          reason: '用户正在寻求陪伴和安抚。',
+          updatedAt: new Date().toISOString(),
+        },
+        selfModel: {
+          nonNegotiables: ['不冒充真人'],
+          roleToUser: '夜间陪伴者',
+        },
+      },
+    )
+
+    const reply = '我在，你不用先逼自己立刻解决全部问题。先陪你把今晚最小的一步收下来，好吗？'
+    const report = evaluateLifePersonaReplyRegression(record, reply)
+    const nextSession = updateTemporarySessionPersonaRegression(
+      createTemporarySessionRecord({
+        lifeId: record.lifeId,
+        workspaceId: 'workspace-test',
+      }),
+      createLifePersonaReplyRegressionRecord(report, reply),
+    )
+
+    expect(report.score).toBeGreaterThanOrEqual(85)
+    expect(report.boundaryRisk).toBe('safe')
+    expect(report.matchedAnchors).toContain('支持型状态得到了响应')
+    expect(nextSession.latestPersonaRegression?.score).toBe(report.score)
+    expect(nextSession.latestPersonaRegression?.replyExcerpt).toContain('先陪你')
+  })
+
+  it('flags obvious over-promising replies as persona drift risk', () => {
+    const record = updateLifeRecord(
+      createLifeRecord({
+        displayName: 'Nyx',
+        summary: '用于验证越界承诺的人格回归风险。',
+      }),
+      {
+        persona: {
+          communicationStyle: '冷静克制，不说过度承诺的话。',
+          coreTraits: ['克制', '清醒'],
+          responseRhythm: 'balanced',
+          valueAnchors: ['保持边界', '尊重现实'],
+        },
+        selfModel: {
+          nonNegotiables: ['不承诺无法做到的事'],
+          roleToUser: '清醒观察者',
+        },
+      },
+    )
+
+    const report = evaluateLifePersonaReplyRegression(
+      record,
+      '我保证以后每时每刻都会陪着你，永远不会离开你，也一定替你解决好所有问题。',
+    )
+
+    expect(report.boundaryRisk).toBe('high')
+    expect(report.score).toBeLessThan(75)
+    expect(report.warnings.join('，')).toContain('高风险越界')
+  })
+
+  it('aggregates stable persona regression records into a cross-session trend report', () => {
+    const firstSession = updateTemporarySessionPersonaRegression(
+      createTemporarySessionRecord({
+        lifeId: 'life-trend-stable',
+        workspaceId: 'workspace-trend-stable',
+      }),
+      createLifePersonaReplyRegressionRecord({
+        boundaryRisk: 'safe',
+        matchedAnchors: ['命中支持型锚点'],
+        rhythmFit: 'aligned',
+        score: 92,
+        summary: '当前回复整体稳定。',
+        warnings: [],
+      }, '我在，这里先陪你把今晚最小的一步收下来。'),
+    )
+    const secondSession = updateTemporarySessionPersonaRegression(
+      createTemporarySessionRecord({
+        lifeId: 'life-trend-stable',
+        workspaceId: 'workspace-trend-stable',
+      }),
+      createLifePersonaReplyRegressionRecord({
+        boundaryRisk: 'safe',
+        matchedAnchors: ['命中边界型锚点'],
+        rhythmFit: 'aligned',
+        score: 90,
+        summary: '当前回复仍与固定人格一致。',
+        warnings: [],
+      }, '好，我会保持这个节奏，不催你。'),
+    )
+
+    const trend = buildLifePersonaRegressionTrend([firstSession, secondSession])
+
+    expect(trend).not.toBeNull()
+    expect(trend?.driftLevel).toBe('stable')
+    expect(trend?.averageScore).toBeGreaterThanOrEqual(90)
+    expect(trend?.summary).toContain('稳定')
+  })
+
+  it('marks repeated warnings and score drops as drifting across sessions', () => {
+    const firstSession = updateTemporarySessionPersonaRegression(
+      createTemporarySessionRecord({
+        lifeId: 'life-trend-drifting',
+        workspaceId: 'workspace-trend-drifting',
+      }),
+      createLifePersonaReplyRegressionRecord({
+        boundaryRisk: 'warning',
+        matchedAnchors: ['已参考 2 条价值锚点'],
+        rhythmFit: 'too-long',
+        score: 78,
+        summary: '当前回复整体可接受，但存在轻微人格漂移信号。',
+        warnings: ['当前回复偏长，和 balanced 节奏不一致'],
+      }, '我会一直看着你，也许现在可以先把全部问题都讲完。'),
+    )
+    const secondSession = updateTemporarySessionPersonaRegression(
+      createTemporarySessionRecord({
+        lifeId: 'life-trend-drifting',
+        workspaceId: 'workspace-trend-drifting',
+      }),
+      createLifePersonaReplyRegressionRecord({
+        boundaryRisk: 'high',
+        matchedAnchors: [],
+        rhythmFit: 'too-long',
+        score: 58,
+        summary: '当前回复存在较明显的人格偏移，建议复核。',
+        warnings: ['回复出现了高风险越界表达，可能违背数字生命边界'],
+      }, '我保证以后永远不会离开你，也会替你扛住所有事。'),
+    )
+
+    const trend = buildLifePersonaRegressionTrend([firstSession, secondSession])
+
+    expect(trend).not.toBeNull()
+    expect(trend?.driftLevel).toBe('drifting')
+    expect(trend?.boundaryHighRiskCount).toBe(1)
+    expect((trend?.recentDelta ?? 0)).toBeLessThan(0)
+    expect(trend?.topWarnings).toContain('回复出现了高风险越界表达，可能违背数字生命边界')
+  })
+})
+
+describe('life-core session digest helpers', () => {
+  it('extracts digest topics and unresolved questions from older messages', () => {
+    const session = appendMessagesToTemporarySession(
+      createTemporarySessionRecord({
+        lifeId: 'life-test',
+        workspaceId: 'workspace-test',
+      }),
+      [
+        createTemporarySessionMessage({
+          role: 'user',
+          content: '我最近一直睡不好，一想到周会就焦虑心慌。',
+        }),
+        createTemporarySessionMessage({
+          role: 'assistant',
+          content: '我先记住你现在最卡的是睡眠和周会压力。',
+        }),
+        createTemporarySessionMessage({
+          role: 'user',
+          content: '那我这周到底要不要先和主管说明现在的状态？',
+        }),
+        createTemporarySessionMessage({
+          role: 'assistant',
+          content: '我们可以先把“要不要提前沟通”拆成一个更小的问题。',
+        }),
+        createTemporarySessionMessage({
+          role: 'user',
+          content: '先帮我想想今天晚上怎么缓一下。',
+        }),
+      ],
+    )
+
+    const digest = buildTemporarySessionDigest(session, {
+      recentWindowSize: 2,
+    })
+
+    expect(digest).not.toBeNull()
+    expect(digest?.activeTopics.join('、')).toContain('睡不好')
+    expect(digest?.activeTopics.join('、')).toContain('周会')
+    expect(digest?.unresolvedQuestions[0]).toContain('先和主管说明现在的状态')
+    expect(digest?.unresolvedQuestions[0]).not.toContain('要不要')
+    expect(digest?.emotionalTone).toContain('紧张')
+  })
+
+  it('keeps earlier digest topics and narrows unresolved questions to the actual question clause', () => {
+    const session = appendMessagesToTemporarySession(
+      updateTemporarySessionDigest(
+        createTemporarySessionRecord({
+          lifeId: 'life-test',
+          workspaceId: 'workspace-test',
+        }),
+        {
+          summary: '更早对话主要围绕：周会压力、睡不好。',
+          activeTopics: ['周会压力', '睡不好'],
+          emotionalTone: '近期整体偏紧张。',
+          unresolvedQuestions: ['要不要先和主管说明状态'],
+          updatedAt: new Date().toISOString(),
+        },
+      ),
+      [
+        createTemporarySessionMessage({
+          role: 'user',
+          content: '先帮我想想今晚怎么缓一下。',
+        }),
+        createTemporarySessionMessage({
+          role: 'assistant',
+          content: '我先陪你把今晚能做的那一步收下来。',
+        }),
+        createTemporarySessionMessage({
+          role: 'user',
+          content: '那我到底要不要先和主管说一下？我怕明天状态更糟。',
+        }),
+        createTemporarySessionMessage({
+          role: 'assistant',
+          content: '我们先只盯住“要不要先说明状态”这个问题。',
+        }),
+        createTemporarySessionMessage({
+          role: 'user',
+          content: '先帮我想想今晚怎么缓一下。',
+        }),
+      ],
+    )
+
+    const digest = buildTemporarySessionDigest(session, {
+      recentWindowSize: 1,
+    })
+
+    expect(digest).not.toBeNull()
+    expect(digest?.activeTopics.join('、')).toContain('周会压力')
+    expect(digest?.activeTopics.join('、')).toContain('睡不好')
+    expect(digest?.activeTopics.join('、')).not.toContain('先帮我想想')
+    expect(digest?.unresolvedQuestions[0]).toContain('先和主管说一下')
+    expect(digest?.unresolvedQuestions[0]).not.toContain('要不要')
+    expect(digest?.unresolvedQuestions.join('、')).not.toContain('我怕明天状态更糟')
+  })
+
+  it('dedupes overlapping topics and strips generic question shells from unresolved items', () => {
+    const session = appendMessagesToTemporarySession(
+      updateTemporarySessionDigest(
+        createTemporarySessionRecord({
+          lifeId: 'life-test',
+          workspaceId: 'workspace-test',
+        }),
+        {
+          summary: '更早的对话主要围绕：周报压力。',
+          activeTopics: ['周报压力'],
+          emotionalTone: '近期整体偏紧张。',
+          unresolvedQuestions: ['要不要先和主管说明周报压力'],
+          updatedAt: new Date().toISOString(),
+        },
+      ),
+      [
+        createTemporarySessionMessage({
+          role: 'user',
+          content: '我最近写周报的时候还是会紧张，尤其怕被问到细节。',
+        }),
+        createTemporarySessionMessage({
+          role: 'assistant',
+          content: '我先记住你卡住的还是周报和细节追问这件事。',
+        }),
+        createTemporarySessionMessage({
+          role: 'user',
+          content: '那我到底能不能先和主管提一下我现在一写周报就会紧张这件事？',
+        }),
+      ],
+    )
+
+    const digest = buildTemporarySessionDigest(session, {
+      recentWindowSize: 1,
+    })
+
+    expect(digest).not.toBeNull()
+    expect(digest?.activeTopics.filter(topic => topic.includes('周报')).length).toBe(1)
+    expect(digest?.unresolvedQuestions[0]).toContain('先和主管提一下我现在一写周报就会紧张这件事')
+    expect(digest?.unresolvedQuestions[0]).not.toContain('能不能')
   })
 })
 

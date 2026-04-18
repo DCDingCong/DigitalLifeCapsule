@@ -11,6 +11,7 @@ import type {
   RelationshipEventRepo,
   RelationshipStateRepo,
 } from '@digital-life-capsule/life-relationship'
+import type { M1MemoryRecallAuditRecord } from './m1-recall-audit'
 
 import {
   parseLifeRecord,
@@ -26,6 +27,8 @@ import {
   parseRelationshipStateRecord,
 } from '@digital-life-capsule/life-relationship'
 import localforage from 'localforage'
+
+import { parseM1MemoryRecallAuditRecord } from './m1-recall-audit'
 
 type LocalForageInstance = ReturnType<typeof localforage.createInstance>
 
@@ -66,6 +69,27 @@ const proactiveInteractionTaskStorage = localforage.createInstance({
   storeName: 'proactive-interaction-task-records',
 })
 
+const recallAuditStorage = localforage.createInstance({
+  name: appStorageName,
+  storeName: 'memory-recall-audit-records',
+})
+
+/**
+ * 召回审计仓储接口。
+ *
+ * Use when:
+ * - 需要把正式 RAG / rerank 的结果稳定写入本地审计层
+ * - 需要在刷新后继续恢复最近召回日志
+ *
+ * Returns:
+ * - 召回审计记录仓储接口
+ */
+export interface M1MemoryRecallAuditRepo {
+  append: (record: M1MemoryRecallAuditRecord) => Promise<void>
+  getAll: () => Promise<M1MemoryRecallAuditRecord[]>
+  listByLifeId: (lifeId: string) => Promise<M1MemoryRecallAuditRecord[]>
+}
+
 /**
  * 从 localforage 实例中读取并校验全部记录。
  *
@@ -104,6 +128,7 @@ async function collectValidatedRecords<T>(
 export interface M1LocalRepos {
   lifeRepo: LifeRepo
   proactiveTaskRepo: ProactiveInteractionTaskRepo
+  recallAuditRepo: M1MemoryRecallAuditRepo
   workspaceRepo: WorkspaceRepo
   sessionRepo: TemporarySessionRepo
   privateMemoryRepo: PrivateMemoryRepo
@@ -158,6 +183,18 @@ export function createM1LocalRepos(): M1LocalRepos {
       },
       async upsert(record) {
         await proactiveInteractionTaskStorage.setItem(record.taskId, record)
+      },
+    },
+    recallAuditRepo: {
+      async append(record) {
+        await recallAuditStorage.setItem(record.auditId, record)
+      },
+      async getAll() {
+        return collectValidatedRecords(recallAuditStorage, parseM1MemoryRecallAuditRecord)
+      },
+      async listByLifeId(lifeId) {
+        const records = await collectValidatedRecords(recallAuditStorage, parseM1MemoryRecallAuditRecord)
+        return records.filter(record => record.lifeId === lifeId)
       },
     },
     workspaceRepo: {

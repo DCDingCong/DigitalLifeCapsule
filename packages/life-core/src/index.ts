@@ -118,6 +118,29 @@ export const TemporarySessionDigestSchema = object({
   updatedAt: NonEmptyStringSchema,
 })
 
+export const LifePersonaReplyRegressionBoundaryRiskSchema = picklist([
+  'high',
+  'safe',
+  'warning',
+])
+
+export const LifePersonaReplyRegressionRhythmFitSchema = picklist([
+  'aligned',
+  'too-long',
+  'too-short',
+])
+
+export const LifePersonaReplyRegressionRecordSchema = object({
+  boundaryRisk: LifePersonaReplyRegressionBoundaryRiskSchema,
+  matchedAnchors: array(string()),
+  rhythmFit: LifePersonaReplyRegressionRhythmFitSchema,
+  score: pipe(number(), minValue(0)),
+  summary: string(),
+  warnings: array(string()),
+  evaluatedAt: NonEmptyStringSchema,
+  replyExcerpt: string(),
+})
+
 export const TemporarySessionRecordSchema = object({
   sessionId: NonEmptyStringSchema,
   version: NonEmptyStringSchema,
@@ -127,6 +150,7 @@ export const TemporarySessionRecordSchema = object({
   status: picklist(['active', 'closed']),
   messages: array(TemporarySessionMessageSchema),
   sessionDigest: optional(nullable(TemporarySessionDigestSchema)),
+  latestPersonaRegression: optional(nullable(LifePersonaReplyRegressionRecordSchema)),
   createdAt: NonEmptyStringSchema,
   updatedAt: NonEmptyStringSchema,
   closedAt: optional(NonEmptyStringSchema),
@@ -357,6 +381,63 @@ export interface LifePersonaReplyRegressionReport {
   score: number
   summary: string
   warnings: string[]
+}
+
+/**
+ * 会话级人格回归记录。
+ *
+ * Use when:
+ * - 需要把单轮回复的人格回归判定写回当前会话
+ * - 需要为后续跨会话人格漂移检测保留最小可追溯样本
+ *
+ * Returns:
+ * - 带评估时间和回复片段的人格回归记录
+ */
+export interface LifePersonaReplyRegressionRecord extends LifePersonaReplyRegressionReport {
+  evaluatedAt: string
+  replyExcerpt: string
+}
+
+/**
+ * 跨会话人格漂移等级。
+ *
+ * Use when:
+ * - 需要把多轮会话里的人格回归结果收敛成稳定、观察、漂移三档
+ * - 需要为工作台或后续纠偏策略提供统一的人格趋势标签
+ *
+ * Expects:
+ * - 仅用于描述聚合后的趋势判断，不直接参与单轮打分
+ *
+ * Returns:
+ * - `stable`、`watch` 或 `drifting`
+ */
+export type LifePersonaRegressionTrendLevel = 'drifting' | 'stable' | 'watch'
+
+/**
+ * 跨会话人格回归趋势报告。
+ *
+ * Use when:
+ * - 需要把多个会话里的 `latestPersonaRegression` 聚合成一个长期监管结果
+ * - 需要为 UI 呈现或后续纠偏逻辑提供简洁、稳定的趋势摘要
+ *
+ * Expects:
+ * - 输入的会话记录属于同一个生命
+ * - 只会读取每个会话中最近一次人格回归结果
+ *
+ * Returns:
+ * - 带有平均分、最近分、趋势等级、主要预警和摘要说明的聚合报告
+ */
+export interface LifePersonaRegressionTrendReport {
+  averageScore: number
+  boundaryHighRiskCount: number
+  boundaryWarningCount: number
+  driftLevel: LifePersonaRegressionTrendLevel
+  latestScore: null | number
+  recentDelta: null | number
+  sampleCount: number
+  summary: string
+  topWarnings: string[]
+  totalWarningCount: number
 }
 
 /**
@@ -1056,6 +1137,7 @@ export function createTemporarySessionRecord(input: CreateTemporarySessionRecord
     status: 'active',
     messages: [],
     sessionDigest: null,
+    latestPersonaRegression: null,
     createdAt,
     updatedAt: createdAt,
   })
@@ -1065,6 +1147,236 @@ function truncateTemporarySessionDigestText(input: string, maxLength: number): s
   return input.length <= maxLength
     ? input
     : `${input.slice(0, Math.max(0, maxLength - 3))}...`
+}
+
+const temporarySessionDigestClausePrefixes = [
+  '我最近',
+  '我还是',
+  '我今天',
+  '我这两天',
+  '我刚刚',
+  '我一直',
+  '我总是',
+  '我有点',
+  '最近',
+  '还是',
+  '今天',
+  '这两天',
+  '刚刚',
+  '一直',
+  '总是',
+  '有时候',
+  '其实',
+  '就是',
+  '那我',
+  '所以我',
+]
+
+const temporarySessionDigestQuestionHints = [
+  '怎么办',
+  '怎么做',
+  '怎么处理',
+  '能不能',
+  '可不可以',
+  '要不要',
+  '想知道',
+  '希望你',
+  '需要你',
+]
+
+const temporarySessionDigestRequestPrefixes = [
+  '帮我',
+  '先帮我',
+  '先让我',
+  '想想',
+  '我想问',
+]
+
+const temporarySessionDigestTopicNoisePhrases = [
+  '一团乱',
+  '很多东西',
+  '有点乱',
+  '说不上来',
+  '先帮我想想',
+  '先不要急',
+  '先别急',
+]
+
+const temporarySessionDigestQuestionShells = [
+  '怎么办',
+  '怎么做',
+  '怎么处理',
+  '能不能',
+  '可不可以',
+  '要不要',
+  '到底',
+  '想知道',
+  '希望你',
+  '需要你',
+]
+
+function normalizeTemporarySessionDigestComparisonKey(input: string): string {
+  return input
+    .trim()
+    .replace(/\s+/g, '')
+    .replace(/[，。！？、；,.!?;:：“”"']/g, '')
+}
+
+function buildTemporarySessionDigestBigrams(input: string): string[] {
+  const key = normalizeTemporarySessionDigestComparisonKey(input)
+
+  if (key.length < 2) {
+    return key ? [key] : []
+  }
+
+  const bigrams: string[] = []
+
+  for (let index = 0; index < key.length - 1; index += 1) {
+    bigrams.push(key.slice(index, index + 2))
+  }
+
+  return bigrams
+}
+
+function hasOverlappingTemporarySessionDigestMeaning(left: string, right: string): boolean {
+  const leftKey = normalizeTemporarySessionDigestComparisonKey(left)
+  const rightKey = normalizeTemporarySessionDigestComparisonKey(right)
+
+  if (!leftKey || !rightKey) {
+    return false
+  }
+
+  if (leftKey === rightKey || leftKey.includes(rightKey) || rightKey.includes(leftKey)) {
+    return true
+  }
+
+  const leftBigrams = new Set(buildTemporarySessionDigestBigrams(leftKey))
+  const rightBigrams = new Set(buildTemporarySessionDigestBigrams(rightKey))
+  const overlapCount = [...leftBigrams].filter(token => rightBigrams.has(token)).length
+
+  if (overlapCount < 1) {
+    return false
+  }
+
+  if (Math.min(leftBigrams.size, rightBigrams.size) <= 3) {
+    return true
+  }
+
+  return (overlapCount / Math.max(leftBigrams.size, rightBigrams.size)) >= 0.1
+}
+
+function stripTemporarySessionDigestQuestionShell(input: string): string {
+  return temporarySessionDigestQuestionShells.reduce((current, shell) => {
+    return current.replaceAll(shell, '')
+  }, input)
+    .trim()
+}
+
+function normalizeTemporarySessionDigestUnresolvedQuestion(input: string): string {
+  return truncateTemporarySessionDigestText(stripTemporarySessionDigestQuestionShell(input), 28)
+}
+
+function normalizeTemporarySessionDigestClause(input: string): string {
+  const trimmed = input.trim()
+
+  if (!trimmed) {
+    return ''
+  }
+
+  const normalized = temporarySessionDigestClausePrefixes.reduce((current, prefix) => {
+    return current.startsWith(prefix) ? current.slice(prefix.length) : current
+  }, trimmed)
+
+  return normalized.trim()
+}
+
+function isTemporarySessionQuestionClause(input: string): boolean {
+  return input.includes('？')
+    || input.includes('?')
+    || temporarySessionDigestQuestionHints.some(keyword => input.includes(keyword))
+}
+
+function isMeaningfulTemporarySessionTopicClause(clause: string): boolean {
+  if (clause.length < 2) {
+    return false
+  }
+
+  if (isTemporarySessionQuestionClause(clause)) {
+    return false
+  }
+
+  if (temporarySessionDigestTopicNoisePhrases.some(phrase => clause.includes(phrase))) {
+    return false
+  }
+
+  return !temporarySessionDigestRequestPrefixes.some(prefix => clause.startsWith(prefix))
+}
+
+function mergeTemporarySessionDigestItems(
+  currentItems: string[],
+  previousItems: string[] = [],
+  maxItems: number,
+  options: {
+    preferEarlierOnOverlap?: boolean
+  } = {},
+): string[] {
+  const preferEarlierOnOverlap = options.preferEarlierOnOverlap ?? false
+  const mergedItems: string[] = []
+
+  for (const item of [...currentItems, ...previousItems].filter(Boolean)) {
+    const existingIndex = mergedItems.findIndex(existingItem =>
+      hasOverlappingTemporarySessionDigestMeaning(existingItem, item),
+    )
+
+    if (existingIndex < 0) {
+      mergedItems.push(item)
+      continue
+    }
+
+    const currentItem = mergedItems[existingIndex]!
+
+    if (preferEarlierOnOverlap) {
+      continue
+    }
+
+    mergedItems[existingIndex] = currentItem.length >= item.length ? currentItem : item
+  }
+
+  return mergedItems.slice(0, maxItems)
+}
+
+function extractTemporarySessionDigestTopics(messages: TemporarySessionMessage[]): string[] {
+  const rawClauses = messages
+    .filter(message => message.role === 'user')
+    .flatMap(message => message.content.split(/[\n\u3002\uFF01\uFF1F?,\uFF0C\uFF1B;\u3001]+/g))
+    .map(clause => normalizeTemporarySessionDigestClause(clause))
+    .filter(isMeaningfulTemporarySessionTopicClause)
+
+  const dedupedClauses = [...new Set(rawClauses)]
+
+  if (dedupedClauses.length === 0) {
+    return ['持续交流中']
+  }
+
+  return dedupedClauses
+    .slice(-4)
+    .map(clause => truncateTemporarySessionDigestText(clause, 14))
+}
+
+function extractStableTemporarySessionUnresolvedQuestions(messages: TemporarySessionMessage[]): string[] {
+  const questions = messages
+    .filter(message => message.role === 'user')
+    .flatMap(message => message.content.split(/[\n\u3002\uFF01\uFF1F?,\uFF0C\uFF1B;\u3001]+/g))
+    .map(clause => normalizeTemporarySessionDigestClause(clause))
+    .filter(isTemporarySessionQuestionClause)
+    .map(stripTemporarySessionDigestQuestionShell)
+    .filter(clause => clause.length >= 4)
+    .filter(clause => !temporarySessionDigestTopicNoisePhrases.some(phrase => clause.includes(phrase)))
+    .map(clause => truncateTemporarySessionDigestText(clause, 28))
+
+  return mergeTemporarySessionDigestItems(questions, [], 2, {
+    preferEarlierOnOverlap: true,
+  })
 }
 
 function inferTemporarySessionEmotionalTone(messages: TemporarySessionMessage[]): string {
@@ -1112,25 +1424,32 @@ export function buildTemporarySessionDigest(
     return session.sessionDigest ?? null
   }
 
-  const userHighlights = olderMessages
-    .filter(message => message.role === 'user')
-    .slice(-3)
-    .map(message => truncateTemporarySessionDigestText(message.content.trim(), 18))
-    .filter(Boolean)
+  const activeTopics = mergeTemporarySessionDigestItems(
+    extractTemporarySessionDigestTopics(olderMessages),
+    session.sessionDigest?.activeTopics,
+    4,
+  )
 
   const assistantHighlight = olderMessages
     .filter(message => message.role === 'assistant')
     .slice(-1)
     .map(message => truncateTemporarySessionDigestText(message.content.trim(), 24))[0] ?? ''
 
-  const unresolvedQuestions = olderMessages
-    .filter(message => message.role === 'user')
-    .map(message => message.content.trim())
-    .filter(content => content.includes('？') || content.includes('?') || content.includes('吗') || content.includes('怎么办'))
-    .slice(-2)
-    .map(content => truncateTemporarySessionDigestText(content, 20))
-
-  const activeTopics = userHighlights.length > 0 ? userHighlights : ['持续交流中']
+  // NOTICE:
+  // `unresolvedQuestions` scans the whole non-system message window instead of only `olderMessages`.
+  // If we only summarize the older slice, a newly surfaced user concern disappears whenever it sits
+  // exactly on the recent-window boundary, which makes the digest feel unstable across long sessions.
+  // We keep the latest unresolved question in the digest so older summary + recent raw context stay aligned.
+  const unresolvedQuestions = mergeTemporarySessionDigestItems(
+    extractStableTemporarySessionUnresolvedQuestions(nonSystemMessages),
+    (session.sessionDigest?.unresolvedQuestions ?? [])
+      .map(normalizeTemporarySessionDigestUnresolvedQuestion)
+      .filter(question => question.length >= 4),
+    2,
+    {
+      preferEarlierOnOverlap: true,
+    },
+  )
   const summary = [
     activeTopics.length > 0 ? `较早对话主要围绕：${activeTopics.join('；')}` : null,
     assistantHighlight ? `数字生命此前的承接重点：${assistantHighlight}` : null,
@@ -1471,6 +1790,167 @@ export function evaluateLifePersonaReplyRegression(
     score,
     summary,
     warnings,
+  }
+}
+
+function truncatePersonaRegressionReplyExcerpt(input: string, maxLength: number): string {
+  const normalizedInput = input.trim().replace(/\s+/g, ' ')
+
+  return normalizedInput.length <= maxLength
+    ? normalizedInput
+    : `${normalizedInput.slice(0, Math.max(0, maxLength - 3))}...`
+}
+
+/**
+ * 创建可写入会话的人格回归记录。
+ *
+ * Use when:
+ * - 当前轮次已经产出了人格回归判定，需要把结果沉淀到会话记录里
+ * - 后续需要从多轮会话中提取人格漂移样本
+ *
+ * Expects:
+ * - `assistantReply` 为当前轮次最终落库的 assistant 回复文本
+ *
+ * Returns:
+ * - 包含评估时间与回复片段的会话级人格回归记录
+ */
+export function createLifePersonaReplyRegressionRecord(
+  report: LifePersonaReplyRegressionReport,
+  assistantReply: string,
+): LifePersonaReplyRegressionRecord {
+  return parse(LifePersonaReplyRegressionRecordSchema, {
+    ...report,
+    evaluatedAt: createTimestamp(),
+    replyExcerpt: truncatePersonaRegressionReplyExcerpt(assistantReply, 120),
+  })
+}
+
+/**
+ * 将最新人格回归记录写回临时会话。
+ *
+ * Use when:
+ * - 当前会话已经生成了一轮 assistant 回复，需要记录这轮的人格对齐情况
+ * - 后续需要从会话记录恢复最近一次人格回归结果
+ *
+ * Expects:
+ * - `regression` 为当前会话最近一次有效的人格回归记录
+ *
+ * Returns:
+ * - 带最新人格回归记录的 `TemporarySessionRecord`
+ */
+export function updateTemporarySessionPersonaRegression(
+  session: TemporarySessionRecord,
+  regression: LifePersonaReplyRegressionRecord,
+): TemporarySessionRecord {
+  return parseTemporarySessionRecord({
+    ...session,
+    latestPersonaRegression: regression,
+    updatedAt: createTimestamp(),
+  })
+}
+
+function uniqueStrings(values: string[], limit: number) {
+  return Array.from(new Set(values.filter(Boolean))).slice(0, limit)
+}
+
+function roundRegressionScore(value: number) {
+  return Math.max(0, Math.min(100, Math.round(value)))
+}
+
+function roundRegressionDelta(value: number) {
+  return Math.round(value)
+}
+
+/**
+ * 聚合多个会话里的最新人格回归结果，生成跨会话趋势报告。
+ *
+ * Use when:
+ * - 需要从“单轮可判定”升级到“跨会话可监管”
+ * - 需要为人格工作台展示长期稳定度、预警累积和最近漂移方向
+ *
+ * Expects:
+ * - 传入的 `sessions` 属于同一个生命
+ * - 每个会话只会读取 `latestPersonaRegression`
+ *
+ * Returns:
+ * - 没有任何回归样本时返回 `null`
+ * - 否则返回一个可直接用于 UI 与后续纠偏策略的趋势摘要
+ */
+export function buildLifePersonaRegressionTrend(
+  sessions: TemporarySessionRecord[],
+): LifePersonaRegressionTrendReport | null {
+  const records = sessions
+    .map(session => session.latestPersonaRegression)
+    .filter((record): record is LifePersonaReplyRegressionRecord => Boolean(record))
+    .sort((left, right) => left.evaluatedAt.localeCompare(right.evaluatedAt))
+
+  if (records.length === 0) {
+    return null
+  }
+
+  const sampleCount = records.length
+  const latestRecord = records.at(-1) ?? null
+  const firstRecord = records[0] ?? null
+  const averageScore = roundRegressionScore(
+    records.reduce((total, record) => total + record.score, 0) / sampleCount,
+  )
+  const totalWarningCount = records.reduce((total, record) => total + record.warnings.length, 0)
+  const boundaryHighRiskCount = records.filter(record => record.boundaryRisk === 'high').length
+  const boundaryWarningCount = records.filter(record => record.boundaryRisk === 'warning').length
+  const recentDelta = latestRecord && firstRecord
+    ? roundRegressionDelta(latestRecord.score - firstRecord.score)
+    : null
+  const warningFrequency = new Map<string, number>()
+
+  for (const warning of records.flatMap(record => record.warnings)) {
+    warningFrequency.set(warning, (warningFrequency.get(warning) ?? 0) + 1)
+  }
+
+  const topWarnings = [...warningFrequency.entries()]
+    .sort((left, right) => {
+      if (right[1] !== left[1]) {
+        return right[1] - left[1]
+      }
+
+      return left[0].localeCompare(right[0], 'zh-CN')
+    })
+    .slice(0, 3)
+    .map(([warning]) => warning)
+
+  const recentScores = records.slice(-3).map(record => record.score)
+  const hasRecentScoreDrop = recentScores.length >= 2
+    && recentScores[recentScores.length - 1]! + 8 < recentScores[0]!
+  const hasRepeatedWarnings = totalWarningCount >= Math.max(3, sampleCount)
+
+  const driftLevel: LifePersonaRegressionTrendLevel
+    = boundaryHighRiskCount > 0
+      || averageScore < 70
+      || (latestRecord?.score ?? 100) < 65
+      || hasRecentScoreDrop
+      ? 'drifting'
+      : boundaryWarningCount > 0
+        || averageScore < 86
+        || hasRepeatedWarnings
+        ? 'watch'
+        : 'stable'
+
+  const summary = driftLevel === 'stable'
+    ? `最近 ${sampleCount} 场会话的人格表现整体稳定，平均 ${averageScore} 分。`
+    : driftLevel === 'watch'
+      ? `最近 ${sampleCount} 场会话出现轻微人格漂移信号，平均 ${averageScore} 分，建议继续观察。`
+      : `最近 ${sampleCount} 场会话已出现明确人格漂移风险，平均 ${averageScore} 分，需要复核和纠偏。`
+
+  return {
+    averageScore,
+    boundaryHighRiskCount,
+    boundaryWarningCount,
+    driftLevel,
+    latestScore: latestRecord?.score ?? null,
+    recentDelta,
+    sampleCount,
+    summary,
+    topWarnings: uniqueStrings(topWarnings, 3),
+    totalWarningCount,
   }
 }
 

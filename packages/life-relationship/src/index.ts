@@ -125,6 +125,17 @@ export interface InferRelationshipEventFromTurnInput {
   userMessage: string
 }
 
+export interface InferRelationshipEventFromProactiveMessageInput {
+  assistantReply: string
+  counterpartId?: string
+  currentState?: RelationshipStateRecord | null
+  lifeId: string
+  sourceSessionId?: string | null
+  taskReason: string
+  trigger: 'cold-start' | 'memory-follow-up' | 'scheduled-check-in' | 'session-reopen'
+  urgency: 'high' | 'low' | 'medium'
+}
+
 export interface RelationshipStateRepo {
   getAll: () => Promise<RelationshipStateRecord[]>
   getByLifeId: (lifeId: string) => Promise<RelationshipStateRecord | null>
@@ -454,6 +465,89 @@ export function inferRelationshipEventFromTurn(
   }
 
   return createRelationshipEvent(draft)
+}
+
+function resolveProactiveEventImportance(urgency: InferRelationshipEventFromProactiveMessageInput['urgency']) {
+  return urgency === 'high' ? 4 : urgency === 'medium' ? 3 : 2
+}
+
+/**
+ * 根据主动消息投递结果推断一条关系事件。
+ *
+ * Use when:
+ * - 主动消息已经真实发送，需要把这次主动靠近写回关系系统
+ * - 需要让不同触发源对关系状态产生小而可控的连续性影响
+ *
+ * Expects:
+ * - `assistantReply` 为最终成功投递的主动消息内容
+ * - `taskReason` 描述这次主动触达的触发原因
+ *
+ * Returns:
+ * - 无有效主动消息内容时返回 `null`
+ * - 否则返回一条可直接持久化的关系事件记录
+ */
+export function inferRelationshipEventFromProactiveMessage(
+  input: InferRelationshipEventFromProactiveMessageInput,
+): RelationshipEventRecord | null {
+  const assistantReply = input.assistantReply.trim()
+  const taskReason = input.taskReason.trim()
+
+  if (!assistantReply) {
+    return null
+  }
+
+  const currentStage = input.currentState?.stage ?? 'stranger'
+  const importanceScore = resolveProactiveEventImportance(input.urgency)
+  const detail = `主动触达原因：${taskReason || '维持关系温度'}；主动消息：${assistantReply}`.trim()
+
+  if (currentStage === 'strained' || currentStage === 'repairing' || input.trigger === 'memory-follow-up') {
+    return createRelationshipEvent({
+      counterpartId: input.counterpartId,
+      detail,
+      importanceScore,
+      intimacyDelta: 2,
+      keywords: ['主动跟进', '修复', '承接'],
+      lifeId: input.lifeId,
+      repairDelta: -8,
+      sourceSessionId: input.sourceSessionId,
+      summary: '数字生命主动跟进了上一轮未完事项，并尝试为关系降温或修复留出空间。',
+      tensionDelta: -5,
+      trustDelta: 5,
+      type: 'repair',
+    })
+  }
+
+  if (input.trigger === 'cold-start') {
+    return createRelationshipEvent({
+      counterpartId: input.counterpartId,
+      detail,
+      importanceScore,
+      intimacyDelta: 2,
+      keywords: ['主动开场', '冷启动', '建立联系'],
+      lifeId: input.lifeId,
+      repairDelta: -1,
+      sourceSessionId: input.sourceSessionId,
+      summary: '数字生命在冷启动场景下主动开场，开始建立基础关系温度。',
+      tensionDelta: -1,
+      trustDelta: 3,
+      type: 'warming',
+    })
+  }
+
+  return createRelationshipEvent({
+    counterpartId: input.counterpartId,
+    detail,
+    importanceScore,
+    intimacyDelta: input.urgency === 'high' ? 5 : 4,
+    keywords: ['主动问候', '维持温度', '持续存在'],
+    lifeId: input.lifeId,
+    repairDelta: -2,
+    sourceSessionId: input.sourceSessionId,
+    summary: '数字生命主动发起了一次轻量问候，用来维持关系温度与持续存在感。',
+    tensionDelta: -2,
+    trustDelta: input.urgency === 'high' ? 4 : 3,
+    type: 'warming',
+  })
 }
 
 export function sortRelationshipEventsByCreatedAt(records: RelationshipEventRecord[]): RelationshipEventRecord[] {

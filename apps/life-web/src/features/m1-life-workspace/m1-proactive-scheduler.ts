@@ -17,6 +17,8 @@ export interface M1ProactiveSchedulerConfig {
   idleTriggerWindowMs: number
   lowProactivityDelayMs: number
   memoryFollowUpDelayMs: number
+  retryBaseDelayMs: number
+  retryMaxDelayMs: number
   scheduledCheckInWindowMs: number
   scheduledCheckInHours: number[]
   strainedRelationshipDelayMs: number
@@ -47,7 +49,7 @@ export interface QueueScheduledCheckInTaskInput {
 }
 
 export interface ProactiveTaskDecision {
-  decision: 'blocked' | 'ready' | 'skip'
+  decision: 'blocked' | 'cancelled' | 'ready' | 'skip'
   reason: string
   task: ProactiveInteractionTaskRecord
 }
@@ -57,6 +59,8 @@ export const m1DefaultProactiveSchedulerConfig: M1ProactiveSchedulerConfig = {
   idleTriggerWindowMs: 6 * 60 * 60 * 1000,
   lowProactivityDelayMs: 12 * 60 * 60 * 1000,
   memoryFollowUpDelayMs: 24 * 60 * 60 * 1000,
+  retryBaseDelayMs: 10 * 60 * 1000,
+  retryMaxDelayMs: 6 * 60 * 60 * 1000,
   scheduledCheckInWindowMs: 60 * 60 * 1000,
   scheduledCheckInHours: [9, 21],
   strainedRelationshipDelayMs: 12 * 60 * 60 * 1000,
@@ -68,6 +72,17 @@ function toIsoString(date: Date): string {
 
 function addMs(base: Date, delayMs: number): Date {
   return new Date(base.getTime() + delayMs)
+}
+
+function resolveRetryDelayMs(
+  task: ProactiveInteractionTaskRecord,
+  config: M1ProactiveSchedulerConfig,
+): number {
+  const retryAttemptIndex = Math.max(0, task.attempts - 1)
+  return Math.min(
+    config.retryBaseDelayMs * (2 ** retryAttemptIndex),
+    config.retryMaxDelayMs,
+  )
 }
 
 function findLatestTimestamp(values: Array<null | string | undefined>): string | null {
@@ -304,12 +319,68 @@ export function resolveProactiveTaskStatusLabel(
   }
 }
 
+export function cancelProactiveTask(
+  task: ProactiveInteractionTaskRecord,
+  context: {
+    now: Date
+    reason: string
+  },
+): ProactiveInteractionTaskRecord {
+  const nowIso = toIsoString(context.now)
+
+  return parseProactiveInteractionTaskRecord({
+    ...task,
+    lastPolicyCheckAt: nowIso,
+    lastPolicyDecision: context.reason,
+    status: 'cancelled',
+    updatedAt: nowIso,
+  })
+}
+
+export function resolveProactiveTaskFailure(
+  task: ProactiveInteractionTaskRecord,
+  context: {
+    config?: M1ProactiveSchedulerConfig
+    errorMessage: string
+    now: Date
+  },
+): ProactiveInteractionTaskRecord {
+  const config = context.config ?? m1DefaultProactiveSchedulerConfig
+  const nowIso = toIsoString(context.now)
+
+  if (task.attempts >= task.maxAttempts) {
+    return parseProactiveInteractionTaskRecord({
+      ...task,
+      lastError: context.errorMessage,
+      lastPolicyCheckAt: nowIso,
+      lastPolicyDecision: '已达到最大重试次数，停止继续投递。',
+      status: 'failed',
+      updatedAt: nowIso,
+    })
+  }
+
+  const retryDelayMs = resolveRetryDelayMs(task, config)
+  const nextRunAt = toIsoString(addMs(context.now, retryDelayMs))
+  const retryMinutes = Math.max(1, Math.round(retryDelayMs / (60 * 1000)))
+
+  return parseProactiveInteractionTaskRecord({
+    ...task,
+    lastError: context.errorMessage,
+    lastPolicyCheckAt: nowIso,
+    lastPolicyDecision: `投递失败，将在约 ${retryMinutes} 分钟后重试。`,
+    nextRunAt,
+    status: 'queued',
+    updatedAt: nowIso,
+  })
+}
+
 export function evaluateDueProactiveTask(
   task: ProactiveInteractionTaskRecord,
   context: {
     allLifeTasks: ProactiveInteractionTaskRecord[]
     config?: M1ProactiveSchedulerConfig
     life: LifeRecord
+    latestInteractionAt?: null | string
     now: Date
     relationshipState?: RelationshipStateRecord | null
   },
@@ -330,6 +401,17 @@ export function evaluateDueProactiveTask(
       decision: 'skip',
       reason: '任务尚未到达执行时间。',
       task,
+    }
+  }
+
+  if (context.latestInteractionAt && context.latestInteractionAt.localeCompare(task.createdAt) > 0) {
+    return {
+      decision: 'cancelled',
+      reason: '任务创建后用户已经发起了新的互动，当前主动消息已失去时效性。',
+      task: cancelProactiveTask(task, {
+        now: context.now,
+        reason: '任务创建后用户已经开始新的互动，取消旧主动触达。',
+      }),
     }
   }
 

@@ -306,6 +306,55 @@ export interface MemoryRecallCandidate {
 }
 
 /**
+ * 向量召回候选条目。
+ *
+ * Use when:
+ * - 需要在正式 RAG 链路里增加 embedding / 向量召回的第一阶段候选
+ * - 需要把向量相似度暴露给上层 rerank 报告和调试面板
+ *
+ * Expects:
+ * - `similarity` 已经经过 0 到 1 的归一化处理
+ *
+ * Returns:
+ * - 带有相似度和向量文本的向量候选对象
+ */
+export interface PrivateMemoryVectorRecallCandidate {
+  embeddingText: string
+  entry: PrivateMemoryEntry
+  similarity: number
+}
+
+/**
+ * 向量召回参数。
+ *
+ * Use when:
+ * - 需要为当前查询生成 embedding，并对结构化记忆做相似度召回
+ *
+ * Expects:
+ * - `query` 为当前会话查询文本
+ *
+ * Returns:
+ * - 向量召回所需的轻量参数
+ */
+export interface SelectPrivateMemoryVectorRecallCandidatesOptions {
+  dimensions?: number
+  limit?: number
+  minimumSimilarity?: number
+  query: string
+}
+
+/**
+ * 轻量 embedding 默认维度。
+ *
+ * Use when:
+ * - 需要在浏览器侧以稳定、低成本的方式生成可比较的本地向量
+ *
+ * Returns:
+ * - 默认向量维度
+ */
+export const DefaultPrivateMemoryEmbeddingDimensions = 64
+
+/**
  * 记忆召回参数。
  *
  * Use when:
@@ -443,16 +492,76 @@ function clampMemoryScore(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)))
 }
 
-function getBaseHalfLifeDays(retention: MemoryRetention): number {
-  return retention === 'long-term' ? longTermBaseHalfLifeDays : shortTermBaseHalfLifeDays
+function getKindHalfLifeBonus(kind: PrivateMemoryKind): number {
+  switch (kind) {
+    case 'self':
+      return 8
+    case 'relationship':
+      return 7
+    case 'preference':
+      return 6
+    case 'emotion':
+      return 4
+    default:
+      return 0
+  }
+}
+
+function getImportanceHalfLifeBonus(importanceScore: number): number {
+  return Math.max(0, (normalizeImportanceScore(importanceScore) - 1) * 2)
+}
+
+function getKindScoreBonus(kind: PrivateMemoryKind): number {
+  switch (kind) {
+    case 'self':
+      return 10
+    case 'relationship':
+      return 8
+    case 'preference':
+      return 7
+    case 'emotion':
+      return 6
+    default:
+      return 4
+  }
+}
+
+/**
+ * 计算记忆条目的基础半衰期。
+ *
+ * Use when:
+ * - 需要让不同记忆种类和重要度拥有不同的遗忘速度
+ * - 对齐 AIRI 记忆实验里“半衰期并不只取决于时间层级”的思路
+ *
+ * Expects:
+ * - `retention` 决定短期/长期的基线
+ * - `kind` 和 `importanceScore` 决定额外保留倾向
+ *
+ * Returns:
+ * - 基础半衰期天数
+ */
+function getBaseHalfLifeDays(
+  retention: MemoryRetention,
+  kind: PrivateMemoryKind = 'fact',
+  importanceScore = 3,
+): number {
+  const retentionBase = retention === 'long-term'
+    ? longTermBaseHalfLifeDays
+    : shortTermBaseHalfLifeDays
+
+  return retentionBase
+    + getKindHalfLifeBonus(kind)
+    + getImportanceHalfLifeBonus(importanceScore)
 }
 
 function normalizeHalfLifeDays(
   halfLifeDays: number | undefined,
   retention: MemoryRetention,
+  kind: PrivateMemoryKind,
+  importanceScore: number,
 ): number {
   if (typeof halfLifeDays !== 'number' || Number.isNaN(halfLifeDays)) {
-    return getBaseHalfLifeDays(retention)
+    return getBaseHalfLifeDays(retention, kind, importanceScore)
   }
 
   return Math.max(1, Math.round(halfLifeDays))
@@ -469,18 +578,20 @@ function normalizeReinforcementScore(reinforcementScore: number | undefined): nu
 function getInitialCurrentScore(
   importanceScore: number,
   retention: MemoryRetention,
+  kind: PrivateMemoryKind = 'fact',
 ): number {
-  const retentionBonus = retention === 'long-term' ? 18 : 6
-  return clampMemoryScore((importanceScore * 15) + retentionBonus)
+  const retentionBonus = retention === 'long-term' ? 14 : 5
+  return clampMemoryScore((normalizeImportanceScore(importanceScore) * 12) + retentionBonus + getKindScoreBonus(kind))
 }
 
 function normalizeCurrentScore(
   currentScore: number | undefined,
   importanceScore: number,
   retention: MemoryRetention,
+  kind: PrivateMemoryKind,
 ): number {
   if (typeof currentScore !== 'number' || Number.isNaN(currentScore)) {
-    return getInitialCurrentScore(importanceScore, retention)
+    return getInitialCurrentScore(importanceScore, retention, kind)
   }
 
   return clampMemoryScore(currentScore)
@@ -569,6 +680,162 @@ function extractRecallKeywords(query: string): string[] {
   return [...new Set([normalizedQuery.toLowerCase(), ...segmentedKeywords, ...embeddedKeywords])]
 }
 
+/**
+ * 构建结构化记忆条目的向量文本。
+ *
+ * Before:
+ * - summary: "用户最近对周会持续焦虑"
+ * - keywords: ["周会", "焦虑"]
+ *
+ * After:
+ * - "emotion\n用户最近对周会持续焦虑\n用户最近对周会持续焦虑\n周会 焦虑"
+ */
+export function buildPrivateMemoryEmbeddingText(entry: Pick<PrivateMemoryEntry, 'content' | 'kind' | 'keywords' | 'summary'>): string {
+  return [
+    entry.kind,
+    entry.summary.trim(),
+    entry.content.trim(),
+    entry.keywords.join(' '),
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+function tokenizePrivateMemoryEmbeddingText(input: string): string[] {
+  const normalizedText = input
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .trim()
+
+  if (!normalizedText) {
+    return []
+  }
+
+  const segments = normalizedText
+    .split(/\s+/g)
+    .filter(segment => segment.length >= 2)
+  const cjkChunks = normalizedText.match(/\p{Script=Han}{2,}/gu) ?? []
+  const cjkBigrams = cjkChunks.flatMap((chunk) => {
+    if (chunk.length < 2) {
+      return []
+    }
+
+    return Array.from({ length: chunk.length - 1 }, (_, index) => chunk.slice(index, index + 2))
+  })
+
+  return [...new Set([...segments, ...cjkChunks, ...cjkBigrams])]
+}
+
+function hashPrivateMemoryEmbeddingToken(token: string, seed: number): number {
+  let hash = seed
+
+  for (const character of token) {
+    hash = ((hash << 5) - hash + character.codePointAt(0)!) | 0
+  }
+
+  return hash
+}
+
+/**
+ * 生成浏览器侧可复现的轻量 embedding。
+ *
+ * Use when:
+ * - 还未接入正式外部 embedding 服务，但希望先把向量召回接入正式链路
+ * - 需要保证同一段文本每次都得到稳定的可比较向量
+ *
+ * Expects:
+ * - `dimensions` 保持较小，以控制本地计算成本
+ *
+ * Returns:
+ * - 归一化后的向量数组
+ */
+export function createPrivateMemoryEmbedding(
+  input: string,
+  dimensions = DefaultPrivateMemoryEmbeddingDimensions,
+): number[] {
+  const vector = Array.from<number>({ length: dimensions }).fill(0)
+  const tokens = tokenizePrivateMemoryEmbeddingText(input)
+
+  if (tokens.length === 0) {
+    return vector
+  }
+
+  for (const token of tokens) {
+    const tokenWeight = 1 + Math.min(token.length, 8) * 0.12
+
+    for (let seed = 0; seed < 2; seed += 1) {
+      const hash = hashPrivateMemoryEmbeddingToken(token, 17 + (seed * 13))
+      const index = Math.abs(hash) % dimensions
+      const sign = (hash & 1) === 0 ? 1 : -1
+      vector[index] = (vector[index] ?? 0) + (sign * tokenWeight)
+    }
+  }
+
+  const magnitude = Math.hypot(...vector)
+
+  if (magnitude === 0) {
+    return vector
+  }
+
+  return vector.map(value => value / magnitude)
+}
+
+/**
+ * 计算两个 embedding 之间的余弦相似度。
+ *
+ * Before:
+ * - left: [0.5, 0.5]
+ * - right: [0.5, 0.5]
+ *
+ * After:
+ * - 1
+ */
+export function calculatePrivateMemoryEmbeddingCosineSimilarity(
+  left: number[],
+  right: number[],
+): number {
+  const dimensions = Math.min(left.length, right.length)
+
+  if (dimensions === 0) {
+    return 0
+  }
+
+  let dotProduct = 0
+  let leftMagnitude = 0
+  let rightMagnitude = 0
+
+  for (let index = 0; index < dimensions; index += 1) {
+    const leftValue = left[index] ?? 0
+    const rightValue = right[index] ?? 0
+    dotProduct += leftValue * rightValue
+    leftMagnitude += leftValue * leftValue
+    rightMagnitude += rightValue * rightValue
+  }
+
+  if (leftMagnitude === 0 || rightMagnitude === 0) {
+    return 0
+  }
+
+  return Math.max(0, dotProduct / Math.sqrt(leftMagnitude * rightMagnitude))
+}
+
+/**
+ * 提取本轮记忆召回使用的规范化关键词。
+ *
+ * Use when:
+ * - 需要把当前查询交给正式检索层做候选召回
+ * - 需要让 DuckDB / 其他数据库后端与当前记忆 rerank 口径保持一致
+ *
+ * Expects:
+ * - `query` 为当前轮用户输入或由多条上下文拼出的召回查询
+ *
+ * Returns:
+ * - 去重后的关键词数组，已包含原始查询与轻量分词结果
+ */
+export function extractPrivateMemoryRecallKeywords(query: string): string[] {
+  return extractRecallKeywords(query)
+}
+
 interface RecallQueryProfile {
   keywords: string[]
   wantsEmotionMemory: boolean
@@ -602,7 +869,16 @@ function buildRecallQueryProfile(query: string): RecallQueryProfile {
     wantsFactMemory: includesAny(['什么时候', '哪次', '发生', '上次', '之前', '经历', '记得', '事实', '时间']),
     wantsPreferenceMemory: includesAny(['喜欢', '讨厌', '偏好', '习惯', '爱吃', '不喜欢', '想要']),
     wantsRelationshipMemory: includesAny(['我们', '关系', '之间', '信任', '陪', '争吵', '和好', '误会', '依赖', '亲密']),
-    wantsSelfMemory: includesAny(['你是谁', '你自己', '你会不会', '你觉得自己', '你的性格', '你的想法']),
+    wantsSelfMemory: includesAny([
+      '你是谁',
+      '你自己',
+      '你觉得自己',
+      '你的性格',
+      '你的想法',
+      '你怎么看自己',
+      '你是怎样的存在',
+      '你会怎么定义自己',
+    ]),
   }
 }
 
@@ -620,19 +896,20 @@ function normalizePrivateMemoryEntry(raw: RawPrivateMemoryEntry): PrivateMemoryE
   const summary = normalizeMemorySummary(raw.summary, raw.content)
   const retention = raw.retention ?? 'long-term'
   const importanceScore = normalizeImportanceScore(raw.importanceScore)
+  const kind = raw.kind ?? 'fact'
   const createdAt = raw.createdAt
   const updatedAt = raw.updatedAt ?? raw.createdAt
 
   return {
     content: raw.content.trim(),
     createdAt,
-    currentScore: normalizeCurrentScore(raw.currentScore, importanceScore, retention),
+    currentScore: normalizeCurrentScore(raw.currentScore, importanceScore, retention, kind),
     entryId: raw.entryId,
     eventAt: raw.eventAt ?? createdAt,
-    halfLifeDays: normalizeHalfLifeDays(raw.halfLifeDays, retention),
+    halfLifeDays: normalizeHalfLifeDays(raw.halfLifeDays, retention, kind, importanceScore),
     importanceScore,
     keywords: normalizeKeywords(raw.keywords, summary),
-    kind: raw.kind ?? 'fact',
+    kind,
     lastRecalledAt: normalizeLastRecalledAt(raw.lastRecalledAt),
     lifeId: raw.lifeId,
     reinforcementScore: normalizeReinforcementScore(raw.reinforcementScore),
@@ -910,11 +1187,11 @@ export function createPrivateMemoryEntry(input: CreatePrivateMemoryEntryInput): 
 
   return parsePrivateMemoryEntry({
     content: input.content,
-    currentScore: getInitialCurrentScore(importanceScore, input.retention),
+    currentScore: getInitialCurrentScore(importanceScore, input.retention, input.kind),
     createdAt,
     entryId: crypto.randomUUID(),
     eventAt: input.eventAt ?? createdAt,
-    halfLifeDays: getBaseHalfLifeDays(input.retention),
+    halfLifeDays: getBaseHalfLifeDays(input.retention, input.kind, importanceScore),
     importanceScore,
     keywords: input.keywords ?? [],
     kind: input.kind,
@@ -1098,6 +1375,61 @@ export function selectPrivateMemoryRecallCandidates(
 }
 
 /**
+ * 选择当前查询下的向量召回候选。
+ *
+ * Use when:
+ * - 需要为正式 RAG 链路补充关键词检索之外的语义近邻候选
+ * - 需要把 embedding 相似度暴露给上层 rerank 或调试面板
+ *
+ * Expects:
+ * - `query` 为当前轮查询文本
+ * - `entries` 来自同一生命的结构化记忆
+ *
+ * Returns:
+ * - 按向量相似度降序排列的候选集合
+ */
+export function selectPrivateMemoryVectorRecallCandidates(
+  entries: PrivateMemoryEntry[],
+  options: SelectPrivateMemoryVectorRecallCandidatesOptions,
+): PrivateMemoryVectorRecallCandidate[] {
+  const query = normalizeRecallQuery(options.query)
+
+  if (!query) {
+    return []
+  }
+
+  const queryEmbedding = createPrivateMemoryEmbedding(query, options.dimensions)
+  const minimumSimilarity = options.minimumSimilarity ?? 0.18
+  const limit = options.limit ?? 12
+
+  return entries
+    .map((entry) => {
+      const embeddingText = buildPrivateMemoryEmbeddingText(entry)
+      const similarity = calculatePrivateMemoryEmbeddingCosineSimilarity(
+        queryEmbedding,
+        createPrivateMemoryEmbedding(embeddingText, options.dimensions),
+      )
+
+      return {
+        embeddingText,
+        entry,
+        similarity,
+      }
+    })
+    .filter(candidate => candidate.similarity >= minimumSimilarity)
+    .sort((left, right) => {
+      const similarityDelta = right.similarity - left.similarity
+
+      if (similarityDelta !== 0) {
+        return similarityDelta
+      }
+
+      return right.entry.updatedAt.localeCompare(left.entry.updatedAt)
+    })
+    .slice(0, limit)
+}
+
+/**
  * 生成当前生命的记忆画像快照。
  *
  * Use when:
@@ -1178,12 +1510,129 @@ export function selectPrivateMemoryEntriesForPrompt(
 }
 
 function getRecallReinforcementDelta(entry: PrivateMemoryEntry): number {
+  const kindBonus = entry.kind === 'self' || entry.kind === 'relationship'
+    ? 5
+    : entry.kind === 'emotion'
+      ? 3
+      : 1
+
   return (entry.importanceScore * 4)
     + (Math.min(entry.retrievalCount, 4) * 3)
     + (entry.retention === 'long-term' ? 4 : 2)
+    + kindBonus
 }
 
-function createMemoryRefinementSummary(kind: PrivateMemoryKind, userMessage: string): string {
+const refinementPreferenceKeywords = ['喜欢', '不喜欢', '讨厌', '偏好', '习惯', '想要', '希望', '爱吃']
+const refinementEmotionKeywords = ['难过', '失眠', '焦虑', '压力', '委屈', '崩溃', '低落', '疲惫', '心慌', '害怕']
+const refinementRelationshipKeywords = ['我们', '关系', '信任', '依赖', '误会', '争吵', '和好', '陪', '理解', '支持']
+const refinementSelfKeywords = [
+  '你是谁',
+  '你自己',
+  '你怎么看自己',
+  '你的想法',
+  '你的性格',
+  '你觉得自己',
+  '你是怎样的存在',
+  '你会怎么定义自己',
+]
+const refinementFactKeywords = ['最近', '今天', '这周', '上次', '之前', '发生', '工作', '学校', '主管', '面试', '项目']
+const refinementAssistantSupportKeywords = ['先', '慢慢', '陪', '接住', '照顾', '别急', '稳住']
+const refinementAssistantRelationshipKeywords = ['误会', '理解', '信任', '接稳', '支持', '和好', '解释']
+const refinementAssistantSelfKeywords = ['我是', '我会', '我更像', '我认为', '我不会', '我想']
+const refinementNoiseKeywords = ['一团乱', '说不上来', '先帮我', '先想想', '很多东西', '有点乱', '先不要']
+const refinementKeywordStopwords = [
+  '最近',
+  '还是',
+  '我觉得',
+  '我有点',
+  '一个',
+  '一点',
+  '那个',
+  '这个',
+  '就是',
+  '先帮我',
+  '先想想',
+  '说不上来',
+  '然后',
+  '其实',
+  '现在',
+  '今天',
+  '这周',
+]
+
+const memoryDraftPrefixes = [
+  '用户表达：',
+  '本轮回应：',
+  '用户情绪线索：',
+  '用户偏好线索：',
+  '关系触发：',
+  '生命回应：',
+  '自我认知触发：',
+  '当前回答：',
+  '补充：',
+]
+
+function splitRefinementClauses(text: string): string[] {
+  return text
+    .split(/[\n。！？!?,，；;、]/g)
+    .map(clause => clause.trim())
+    .filter(clause => clause.length >= 2)
+}
+
+function stripMemoryDraftPrefixes(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => {
+      const trimmedLine = line.trim()
+
+      return memoryDraftPrefixes.reduce((current, prefix) => {
+        return current.startsWith(prefix) ? current.slice(prefix.length) : current
+      }, trimmedLine)
+    })
+    .join('\n')
+    .trim()
+}
+
+function pickRefinementEvidenceClause(
+  text: string,
+  keywords: string[],
+): string {
+  const clauses = splitRefinementClauses(text)
+  const matchedClause = clauses.find(clause => keywords.some(keyword => clause.includes(keyword)))
+
+  return matchedClause ?? clauses[0] ?? text.trim()
+}
+
+function buildRefinementSummaryText(
+  kind: PrivateMemoryKind,
+  userMessage: string,
+  assistantReply: string,
+): string {
+  switch (kind) {
+    case 'emotion':
+      return pickRefinementEvidenceClause(userMessage, refinementEmotionKeywords)
+    case 'preference':
+      return pickRefinementEvidenceClause(userMessage, refinementPreferenceKeywords)
+    case 'relationship':
+      return pickRefinementEvidenceClause(
+        `${userMessage}\n${assistantReply}`,
+        refinementRelationshipKeywords,
+      )
+    case 'self':
+      return pickRefinementEvidenceClause(
+        `${userMessage}\n${assistantReply}`,
+        refinementSelfKeywords,
+      )
+    default:
+      return pickRefinementEvidenceClause(userMessage, [])
+  }
+}
+
+function createMemoryRefinementSummary(
+  kind: PrivateMemoryKind,
+  userMessage: string,
+  assistantReply: string,
+): string {
   const prefixMap: Record<PrivateMemoryKind, string> = {
     emotion: '用户情绪：',
     fact: '用户近况：',
@@ -1192,7 +1641,146 @@ function createMemoryRefinementSummary(kind: PrivateMemoryKind, userMessage: str
     self: '自我认知：',
   }
 
-  return `${prefixMap[kind]}${truncateText(userMessage.trim(), 22)}`
+  return `${prefixMap[kind]}${truncateText(buildRefinementSummaryText(kind, userMessage, assistantReply), 22)}`
+}
+
+function countMatchingKeywords(text: string, keywords: string[]): number {
+  return keywords.filter(keyword => text.includes(keyword)).length
+}
+
+function resolveRefinementKindScore(
+  kind: PrivateMemoryKind,
+  userMessage: string,
+  assistantReply: string,
+  queryProfile: RecallQueryProfile,
+): number {
+  const normalizedUserMessage = userMessage.trim().toLowerCase()
+  const normalizedAssistantReply = assistantReply.trim().toLowerCase()
+  let score = 0
+
+  switch (kind) {
+    case 'emotion':
+      score += queryProfile.wantsEmotionMemory ? 2 : 0
+      score += Math.min(2, countMatchingKeywords(normalizedUserMessage, refinementEmotionKeywords))
+      score += Math.min(1, countMatchingKeywords(normalizedAssistantReply, refinementAssistantSupportKeywords))
+      break
+    case 'preference':
+      score += queryProfile.wantsPreferenceMemory ? 2 : 0
+      score += Math.min(2, countMatchingKeywords(normalizedUserMessage, refinementPreferenceKeywords))
+      score += normalizedUserMessage.includes('更') || normalizedUserMessage.includes('不要') ? 1 : 0
+      break
+    case 'relationship':
+      score += queryProfile.wantsRelationshipMemory ? 2 : 0
+      score += Math.min(2, countMatchingKeywords(normalizedUserMessage, refinementRelationshipKeywords))
+      score += Math.min(1, countMatchingKeywords(normalizedAssistantReply, refinementAssistantRelationshipKeywords))
+      break
+    case 'self':
+      score += queryProfile.wantsSelfMemory ? 2 : 0
+      score += Math.min(2, countMatchingKeywords(normalizedUserMessage, refinementSelfKeywords))
+      score += Math.min(1, countMatchingKeywords(normalizedAssistantReply, refinementAssistantSelfKeywords))
+      break
+    case 'fact':
+      score += queryProfile.wantsFactMemory ? 2 : 0
+      score += Math.min(2, countMatchingKeywords(normalizedUserMessage, refinementFactKeywords))
+      score += normalizedUserMessage.length >= 20 ? 1 : 0
+      break
+  }
+
+  return score
+}
+
+function resolveRefinementKindThreshold(
+  kind: PrivateMemoryKind,
+  importanceScore: number,
+): number {
+  switch (kind) {
+    case 'emotion':
+      return importanceScore >= 5 ? 2 : importanceScore >= 4 ? 3 : 4
+    case 'preference':
+      return importanceScore >= 4 ? 3 : 4
+    case 'relationship':
+      return importanceScore >= 4 ? 3 : 4
+    case 'self':
+      return importanceScore >= 5 ? 4 : 5
+    case 'fact':
+      return importanceScore >= 5 ? 4 : 5
+  }
+}
+
+function buildMemoryDraftContent(
+  kind: PrivateMemoryKind,
+  userMessage: string,
+  assistantReply: string,
+): string {
+  const replySnippet = truncateText(assistantReply.trim(), 72)
+
+  switch (kind) {
+    case 'emotion':
+      return [
+        `用户情绪线索：${pickRefinementEvidenceClause(userMessage, refinementEmotionKeywords)}`,
+        `本轮承接：${replySnippet}`,
+      ].join('\n')
+    case 'preference':
+      return [
+        `用户偏好线索：${pickRefinementEvidenceClause(userMessage, refinementPreferenceKeywords)}`,
+        `本轮回应：${replySnippet}`,
+      ].join('\n')
+    case 'relationship':
+      return [
+        `关系触发：${pickRefinementEvidenceClause(userMessage, refinementRelationshipKeywords)}`,
+        `生命回应：${replySnippet}`,
+      ].join('\n')
+    case 'self':
+      return [
+        `自我认知触发：${pickRefinementEvidenceClause(userMessage, refinementSelfKeywords)}`,
+        `当前回答：${replySnippet}`,
+      ].join('\n')
+    default:
+      return [
+        `用户表达：${userMessage.trim()}`,
+        `本轮回应：${replySnippet}`,
+      ].join('\n')
+  }
+}
+
+function buildRefinementDraftKeywords(
+  userMessage: string,
+  draftSummary: string,
+  kind: PrivateMemoryKind,
+): string[] {
+  const kindKeywords = kind === 'emotion'
+    ? refinementEmotionKeywords
+    : kind === 'preference'
+      ? refinementPreferenceKeywords
+      : kind === 'relationship'
+        ? refinementRelationshipKeywords
+        : kind === 'self'
+          ? refinementSelfKeywords
+          : refinementFactKeywords
+  const extractedKeywords = [
+    ...extractRecallKeywords(userMessage),
+    ...extractRecallKeywords(draftSummary),
+  ]
+    .filter(keyword => !refinementKeywordStopwords.includes(keyword))
+    .filter(keyword => !refinementNoiseKeywords.some(noise => keyword.includes(noise)))
+  const priorityKeywords = kindKeywords.filter(keyword => userMessage.includes(keyword))
+
+  return [...new Set([...priorityKeywords, ...extractedKeywords])]
+    .filter(keyword => keyword.length >= 2)
+    .slice(0, 6)
+}
+
+function looksLikeStableFactStatement(userMessage: string): boolean {
+  const normalizedUserMessage = userMessage.trim().toLowerCase()
+
+  if (!normalizedUserMessage || refinementNoiseKeywords.some(keyword => normalizedUserMessage.includes(keyword))) {
+    return false
+  }
+
+  const hasFactKeyword = refinementFactKeywords.some(keyword => normalizedUserMessage.includes(keyword))
+  const hasExplicitSignal = /\d|明天|后天|昨天|本周|周末|今晚|明早/u.test(normalizedUserMessage)
+
+  return hasFactKeyword || hasExplicitSignal
 }
 
 function shouldPromoteToLongTerm(
@@ -1278,7 +1866,7 @@ function resolveRefinementKinds(
     kinds.push('self')
   }
 
-  if (queryProfile.wantsFactMemory || (kinds.length === 0 && userMessage.trim().length >= 18)) {
+  if (queryProfile.wantsFactMemory || (kinds.length === 0 && looksLikeStableFactStatement(userMessage))) {
     kinds.push('fact')
   }
 
@@ -1304,18 +1892,24 @@ function createSessionMemoryDrafts(input: RefineSessionMemoriesInput): CreatePri
     return []
   }
 
-  const keywords = extractRecallKeywords(input.userMessage).slice(0, 6)
-  const replySnippet = truncateText(input.assistantReply.trim(), 72)
+  const eligibleKinds = kinds.filter((kind) => {
+    const kindScore = resolveRefinementKindScore(
+      kind,
+      input.userMessage,
+      input.assistantReply,
+      queryProfile,
+    )
 
-  return kinds.map((kind) => {
-    const summary = createMemoryRefinementSummary(kind, input.userMessage)
+    return kindScore >= resolveRefinementKindThreshold(kind, importanceScore)
+  })
+
+  return eligibleKinds.map((kind) => {
+    const summary = createMemoryRefinementSummary(kind, input.userMessage, input.assistantReply)
     const retention = shouldPromoteToLongTerm(kind, importanceScore)
+    const keywords = buildRefinementDraftKeywords(input.userMessage, summary, kind)
 
     return {
-      content: [
-        `用户表达：${input.userMessage.trim()}`,
-        `本轮回应：${replySnippet}`,
-      ].join('\n'),
+      content: buildMemoryDraftContent(kind, input.userMessage, input.assistantReply),
       importanceScore,
       keywords,
       kind,
@@ -1349,7 +1943,12 @@ function scoreMemoryDraftSimilarity(
 
   const entrySummary = entry.summary.toLowerCase()
   const draftSummary = draft.summary.toLowerCase()
-  const draftContent = draft.content.toLowerCase()
+  const normalizedEntryContent = stripMemoryDraftPrefixes(entry.content).toLowerCase()
+  const normalizedDraftContent = stripMemoryDraftPrefixes(draft.content).toLowerCase()
+  const contentKeywordOverlap = computeKeywordOverlap(
+    extractRecallKeywords(normalizedEntryContent),
+    extractRecallKeywords(normalizedDraftContent),
+  )
 
   let score = 0
 
@@ -1361,8 +1960,12 @@ function scoreMemoryDraftSimilarity(
   }
 
   score = Math.max(score, computeKeywordOverlap(entry.keywords, draft.keywords ?? []))
+  score = Math.max(score, contentKeywordOverlap)
 
-  if (entry.content.toLowerCase().includes(draftContent) || draftContent.includes(entry.content.toLowerCase())) {
+  if (
+    normalizedEntryContent.includes(normalizedDraftContent)
+    || normalizedDraftContent.includes(normalizedEntryContent)
+  ) {
     score = Math.max(score, 0.78)
   }
 
@@ -1393,12 +1996,15 @@ function mergePrivateMemoryEntry(
     ...entry,
     content: mergedContent,
     currentScore: clampMemoryScore(
-      Math.max(currentScore, getInitialCurrentScore(draft.importanceScore ?? 3, nextRetention))
+      Math.max(currentScore, getInitialCurrentScore(draft.importanceScore ?? 3, nextRetention, entry.kind))
       + 10
       + ((draft.importanceScore ?? 3) * 4),
     ),
-    halfLifeDays: Math.max(entry.halfLifeDays, getBaseHalfLifeDays(nextRetention))
-      + Math.round(nextReinforcementScore / 16),
+    halfLifeDays: Math.max(
+      entry.halfLifeDays,
+      getBaseHalfLifeDays(nextRetention, entry.kind, Math.max(entry.importanceScore, draft.importanceScore ?? 3)),
+    )
+    + Math.round(nextReinforcementScore / 16),
     importanceScore: Math.max(entry.importanceScore, draft.importanceScore ?? 3),
     keywords: [...new Set([...entry.keywords, ...(draft.keywords ?? [])])],
     reinforcementScore: nextReinforcementScore,
@@ -1411,6 +2017,64 @@ function mergePrivateMemoryEntry(
     ),
     updatedAt: refinedAt,
   })
+}
+
+/**
+ * 判断候选草稿是否为现有记忆带来足够新的信息。
+ *
+ * Use when:
+ * - 提炼链路需要避免把同一轮或高度重复的表达反复合并回旧记忆
+ * - 需要区分“值得强化的新增信息”和“只是重复说了一遍”
+ *
+ * Expects:
+ * - `entry` 与 `draft` 已经被判断为高相似度候选
+ *
+ * Returns:
+ * - `true` 表示草稿包含足够新的增量信息
+ * - `false` 表示本轮草稿应直接跳过，不再制造重复补充
+ */
+function hasMeaningfulDraftDelta(
+  entry: PrivateMemoryEntry,
+  draft: CreatePrivateMemoryEntryInput,
+): boolean {
+  const normalizedEntryContent = stripMemoryDraftPrefixes(entry.content).toLowerCase()
+  const normalizedDraftContent = stripMemoryDraftPrefixes(draft.content).toLowerCase()
+
+  if (!normalizedDraftContent) {
+    return false
+  }
+
+  if (
+    normalizedEntryContent.includes(normalizedDraftContent)
+    || normalizedDraftContent.includes(normalizedEntryContent)
+  ) {
+    return false
+  }
+
+  const draftLines = normalizedDraftContent
+    .split('\n')
+    .map(line => line.trim())
+    .filter(Boolean)
+
+  const novelLines = draftLines.filter((line) => {
+    if (line.length < 10) {
+      return false
+    }
+
+    return !normalizedEntryContent.includes(line)
+  })
+
+  if (novelLines.length > 0) {
+    return true
+  }
+
+  const keywordOverlap = computeKeywordOverlap(entry.keywords, draft.keywords ?? [])
+
+  if (keywordOverlap < 0.95) {
+    return true
+  }
+
+  return false
 }
 
 /**
@@ -1438,8 +2102,11 @@ export function recordPrivateMemoryRecall(
       + (entry.importanceScore * 4)
       + ((entry.reinforcementScore + getRecallReinforcementDelta(entry)) * 0.08),
     ),
-    halfLifeDays: Math.max(entry.halfLifeDays, getBaseHalfLifeDays(entry.retention))
-      + Math.round((entry.reinforcementScore + getRecallReinforcementDelta(entry)) / 14),
+    halfLifeDays: Math.max(
+      entry.halfLifeDays,
+      getBaseHalfLifeDays(entry.retention, entry.kind, entry.importanceScore),
+    )
+    + Math.round((entry.reinforcementScore + getRecallReinforcementDelta(entry)) / 14),
     lastRecalledAt: recalledAt,
     reinforcementScore: clampMemoryScore(entry.reinforcementScore + getRecallReinforcementDelta(entry)),
     retrievalCount: entry.retrievalCount + 1,
@@ -1454,12 +2121,18 @@ export function refineSessionMemories(
   const drafts = createSessionMemoryDrafts(input)
   const createdEntries: PrivateMemoryEntry[] = []
   const mergedEntries: PrivateMemoryEntry[] = []
+  let skippedDraftCount = 0
   let workingEntries = [...input.existingEntries]
 
   for (const draft of drafts) {
     const mergeTarget = [...workingEntries]
       .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
       .find(entry => scoreMemoryDraftSimilarity(entry, draft) >= 0.74)
+
+    if (mergeTarget && !hasMeaningfulDraftDelta(mergeTarget, draft)) {
+      skippedDraftCount += 1
+      continue
+    }
 
     if (!mergeTarget) {
       const createdEntry = createPrivateMemoryEntry(draft)
@@ -1478,7 +2151,7 @@ export function refineSessionMemories(
   return {
     createdEntries,
     mergedEntries,
-    skippedDraftCount: 0,
+    skippedDraftCount,
   }
 }
 

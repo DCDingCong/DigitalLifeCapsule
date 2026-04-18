@@ -4,6 +4,7 @@ import {
   createTemporarySessionMessage,
   createTemporarySessionRecord,
 } from '@digital-life-capsule/life-core'
+import { createPrivateMemoryEntry } from '@digital-life-capsule/life-memory'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -142,10 +143,19 @@ describe('m1 ark client', () => {
       source: 'scheduled',
       trigger: 'scheduled-check-in',
     })
+    const recalledMemoryEntry = createPrivateMemoryEntry({
+      content: '关系触发：用户上次提到昨晚失眠。\n生命回应：这次可以先轻轻问候一下。',
+      importanceScore: 4,
+      kind: 'relationship',
+      lifeId: life.lifeId,
+      retention: 'long-term',
+      summary: '用户上次提到昨晚失眠',
+    })
 
     const result = await streamM1ArkProactiveReply({
       life,
-      memoryEntries: [],
+      memoryEntries: [recalledMemoryEntry],
+      recalledMemoryEntries: [recalledMemoryEntry],
       session,
       task,
     })
@@ -155,5 +165,6 @@ describe('m1 ark client', () => {
     expect(result.status).toBe('completed')
     expect(requestPayload.messages[0].content).toContain('触发原因：固定时段检查到用户今天还没有来过。')
     expect(requestPayload.messages[0].content).toContain('你现在不是在回复用户，而是在决定是否主动发一条短消息。')
+    expect(requestPayload.messages[0].content).toContain('当前可参考的主动召回记忆')
   })
 })

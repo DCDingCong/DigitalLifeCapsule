@@ -39,6 +39,27 @@ export interface DuckDbMemoryScalarSearchInput {
 }
 
 /**
+ * DuckDB 召回候选检索输入。
+ *
+ * Use when:
+ * - 需要把当前会话查询交给 DuckDB 做第一阶段候选召回
+ * - 需要把更细的 rerank 继续交给上层记忆评分逻辑
+ *
+ * Expects:
+ * - `query` 可以为空；为空时退化为按更新时间拉取最近候选
+ * - `keywords` 为经过外部召回查询规范化后的检索词
+ *
+ * Returns:
+ * - DuckDB 候选召回参数
+ */
+export interface DuckDbMemoryRecallPoolInput {
+  keywords?: string[]
+  lifeId: string
+  limit?: number
+  query?: string
+}
+
+/**
  * DuckDB 记忆行。
  *
  * Use when:
@@ -69,6 +90,37 @@ export interface DuckDbMemoryRow {
   sourceSessionId: string | null
   summary: string
   updatedAt: string
+}
+
+/**
+ * DuckDB 候选召回命中结果。
+ *
+ * Use when:
+ * - 需要把 DuckDB 第一阶段召回结果交给上层做 rerank
+ * - 需要保留每条结果命中了哪些检索词，便于调试与解释
+ *
+ * Returns:
+ * - 召回命中结果与对应的 DuckDB 行
+ */
+export interface DuckDbMemoryRecallPoolRow {
+  matchedTerms: string[]
+  row: DuckDbMemoryRow
+}
+
+/**
+ * DuckDB 向量表写入记录。
+ *
+ * Use when:
+ * - 需要把正式 embedding provider 生成的向量写入本地 DuckDB 向量表
+ * - 需要让向量化链路不只停留在内存缓存里
+ *
+ * Returns:
+ * - 可被 DuckDB 向量表消费的写入对象
+ */
+export interface DuckDbMemoryEmbeddingRow {
+  embedding: number[]
+  entryId: string
+  lifeId: string
 }
 
 /**
@@ -103,7 +155,9 @@ export interface DuckDbMemorySpike {
   getStatus: () => Promise<DuckDbMemorySpikeStatus>
   ingestEntries: (entries: PrivateMemoryEntry[]) => Promise<void>
   listByLifeId: (lifeId: string) => Promise<DuckDbMemoryRow[]>
+  searchRecallPool: (input: DuckDbMemoryRecallPoolInput) => Promise<DuckDbMemoryRecallPoolRow[]>
   searchScalar: (input: DuckDbMemoryScalarSearchInput) => Promise<DuckDbMemoryRow[]>
+  upsertEmbeddings: (rows: DuckDbMemoryEmbeddingRow[]) => Promise<void>
 }
 
 function escapeSqlString(value: string): string {
@@ -152,6 +206,22 @@ function buildMemoryInsertSql(entry: PrivateMemoryEntry): string {
       '${escapeSqlString(entry.scoreUpdatedAt)}',
       ${nullableString(entry.lastRecalledAt)},
       ${nullableString(entry.sourceSessionId)}
+    );
+  `.trim()
+}
+
+function buildMemoryEmbeddingUpsertSql(row: DuckDbMemoryEmbeddingRow): string {
+  const serializedEmbedding = `[${row.embedding.join(', ')}]`
+
+  return `
+    INSERT OR REPLACE INTO dlc_memory_embeddings (
+      entry_id,
+      life_id,
+      embedding
+    ) VALUES (
+      '${escapeSqlString(row.entryId)}',
+      '${escapeSqlString(row.lifeId)}',
+      ${serializedEmbedding}
     );
   `.trim()
 }
@@ -227,6 +297,16 @@ function normalizeDuckDbMemoryRow(input: Record<string, unknown>): DuckDbMemoryR
   }
 }
 
+function normalizeRecallTerms(input: DuckDbMemoryRecallPoolInput): string[] {
+  const normalizedTerms = [
+    input.query?.trim() ?? '',
+    ...(input.keywords ?? []).map(keyword => keyword.trim()),
+  ]
+    .filter(term => term.length >= 2)
+
+  return [...new Set(normalizedTerms)].slice(0, 6)
+}
+
 async function collectRows(
   connection: duckdb.AsyncDuckDBConnection,
   sql: string,
@@ -266,6 +346,53 @@ export async function createDuckDbMemorySpike(
     await connection.query(statement)
   }
 
+  async function listByLifeIdInternal(lifeId: string): Promise<DuckDbMemoryRow[]> {
+    return collectRows(
+      connection,
+      `
+        SELECT *
+        FROM dlc_memory_entries
+        WHERE life_id = '${escapeSqlString(lifeId)}'
+        ORDER BY updated_at DESC;
+      `.trim(),
+    )
+  }
+
+  async function searchScalarInternal(input: DuckDbMemoryScalarSearchInput): Promise<DuckDbMemoryRow[]> {
+    const limit = input.limit ?? 8
+
+    if (!input.keyword?.trim()) {
+      return collectRows(
+        connection,
+        `
+          SELECT *
+          FROM dlc_memory_entries
+          WHERE life_id = '${escapeSqlString(input.lifeId)}'
+          ORDER BY updated_at DESC
+          LIMIT ${limit};
+        `.trim(),
+      )
+    }
+
+    const escapedKeyword = escapeSqlString(input.keyword.trim())
+
+    return collectRows(
+      connection,
+      `
+        SELECT *
+        FROM dlc_memory_entries
+        WHERE life_id = '${escapeSqlString(input.lifeId)}'
+          AND (
+            summary ILIKE '%${escapedKeyword}%'
+            OR content ILIKE '%${escapedKeyword}%'
+            OR keywords_text ILIKE '%${escapedKeyword}%'
+          )
+        ORDER BY current_score DESC, updated_at DESC
+        LIMIT ${limit};
+      `.trim(),
+    )
+  }
+
   return {
     async close() {
       await connection.close()
@@ -293,49 +420,80 @@ export async function createDuckDbMemorySpike(
       }
     },
     async listByLifeId(lifeId) {
-      return collectRows(
-        connection,
-        `
-          SELECT *
-          FROM dlc_memory_entries
-          WHERE life_id = '${escapeSqlString(lifeId)}'
-          ORDER BY updated_at DESC;
-        `.trim(),
-      )
+      return listByLifeIdInternal(lifeId)
     },
-    async searchScalar(input) {
-      const limit = input.limit ?? 8
+    async upsertEmbeddings(rows) {
+      for (const row of rows) {
+        await connection.query(buildMemoryEmbeddingUpsertSql(row))
+      }
+    },
+    async searchRecallPool(input) {
+      const limit = input.limit ?? 24
+      const terms = normalizeRecallTerms(input)
 
-      if (!input.keyword?.trim()) {
-        return collectRows(
-          connection,
-          `
-            SELECT *
-            FROM dlc_memory_entries
-            WHERE life_id = '${escapeSqlString(input.lifeId)}'
-            ORDER BY updated_at DESC
-            LIMIT ${limit};
-          `.trim(),
-        )
+      if (terms.length === 0) {
+        return (await listByLifeIdInternal(input.lifeId))
+          .slice(0, limit)
+          .map(row => ({
+            matchedTerms: [],
+            row,
+          }))
       }
 
-      const escapedKeyword = escapeSqlString(input.keyword.trim())
+      const hitMap = new Map<string, {
+        matchedTerms: Set<string>
+        row: DuckDbMemoryRow
+      }>()
 
-      return collectRows(
-        connection,
-        `
-          SELECT *
-          FROM dlc_memory_entries
-          WHERE life_id = '${escapeSqlString(input.lifeId)}'
-            AND (
-              summary ILIKE '%${escapedKeyword}%'
-              OR content ILIKE '%${escapedKeyword}%'
-              OR keywords_text ILIKE '%${escapedKeyword}%'
-            )
-          ORDER BY current_score DESC, updated_at DESC
-          LIMIT ${limit};
-        `.trim(),
-      )
+      for (const term of terms) {
+        const rows = await searchScalarInternal({
+          keyword: term,
+          lifeId: input.lifeId,
+          limit: Math.max(limit, 8),
+        })
+
+        for (const row of rows) {
+          const currentHit = hitMap.get(row.entryId)
+
+          if (!currentHit) {
+            hitMap.set(row.entryId, {
+              matchedTerms: new Set([term]),
+              row,
+            })
+            continue
+          }
+
+          currentHit.matchedTerms.add(term)
+          if (row.currentScore > currentHit.row.currentScore) {
+            currentHit.row = row
+          }
+        }
+      }
+
+      return [...hitMap.values()]
+        .sort((left, right) => {
+          const matchDelta = right.matchedTerms.size - left.matchedTerms.size
+
+          if (matchDelta !== 0) {
+            return matchDelta
+          }
+
+          const scoreDelta = right.row.currentScore - left.row.currentScore
+
+          if (scoreDelta !== 0) {
+            return scoreDelta
+          }
+
+          return right.row.updatedAt.localeCompare(left.row.updatedAt)
+        })
+        .slice(0, limit)
+        .map(hit => ({
+          matchedTerms: [...hit.matchedTerms],
+          row: hit.row,
+        }))
+    },
+    async searchScalar(input) {
+      return searchScalarInternal(input)
     },
   }
 }

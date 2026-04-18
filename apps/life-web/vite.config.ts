@@ -5,6 +5,29 @@ import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
 
 export default defineConfig({
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('@duckdb/duckdb-wasm') || id.includes('/packages/life-memory-duckdb/')) {
+            return 'duckdb-memory'
+          }
+
+          if (id.includes('/node_modules/vue/') || id.includes('/node_modules/@vue/')) {
+            return 'vue-core'
+          }
+
+          if (id.includes('/node_modules/pinia/') || id.includes('/node_modules/vue-router/') || id.includes('/node_modules/@vueuse/')) {
+            return 'app-runtime'
+          }
+
+          if (id.includes('/node_modules/localforage/') || id.includes('/node_modules/valibot/')) {
+            return 'data-runtime'
+          }
+        },
+      },
+    },
+  },
   plugins: [
     vue(),
     Unocss(),
