@@ -4,11 +4,18 @@
     "composite": true,
     "baseUrl": ".",
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@digital-life-capsule/life-interaction-governance": ["../../packages/life-interaction-governance/src/index.ts"],
+      "@digital-life-capsule/life-interpretation": ["../../packages/life-interpretation/src/index.ts"],
+      "@digital-life-capsule/life-memory-duckdb": ["../../packages/life-memory-duckdb/src/index.ts"]
     },
     "types": ["vite/client", "node"]
   },
   "include": [
+    "../../packages/life-interaction-governance/src/**/*.ts",
+    "../../packages/life-interpretation/src/**/*.ts",
+    "../../packages/life-memory-duckdb/src/**/*.ts",
+    "../../packages/life-speech/src/**/*.ts",
     "src/**/*.ts",
     "src/**/*.vue",
     "vite.config.ts"

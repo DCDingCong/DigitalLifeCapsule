@@ -2,7 +2,9 @@ import type { InferOutput } from 'valibot'
 
 import {
   array,
+  boolean,
   integer,
+  maxValue,
   minLength,
   minValue,
   nullable,
@@ -16,6 +18,14 @@ import {
 } from 'valibot'
 
 const NonEmptyStringSchema = pipe(string(), minLength(1))
+const proactiveInteractionTaskTriggerValues = [
+  'session-reopen',
+  'memory-follow-up',
+  'scheduled-check-in',
+  'cold-start',
+  'digest-follow-up',
+  'timeline-check-in',
+] as const
 
 export const LifeSourceSchema = picklist(['manual', 'airi-import'])
 export const LifeEmotionalBaselineSchema = picklist(['warm', 'calm', 'playful', 'guarded', 'serious'])
@@ -59,15 +69,76 @@ export const LifePersonaStateSchema = object({
   updatedAt: NonEmptyStringSchema,
 })
 
+export const LifePersonaGovernanceSchema = object({
+  autoCorrectionCooldownHours: pipe(number(), integer(), minValue(0)),
+  autoCorrectionCount: pipe(number(), integer(), minValue(0)),
+  autoCorrectionEnabled: boolean(),
+  lastAutoCorrectionAt: optional(NonEmptyStringSchema),
+  lastAutoCorrectionFingerprint: optional(NonEmptyStringSchema),
+  lastAutoCorrectionSummary: optional(string()),
+  pendingCorrectionFingerprint: optional(NonEmptyStringSchema),
+  pendingCorrectionSuggestedAt: optional(NonEmptyStringSchema),
+  pendingCorrectionSummary: optional(string()),
+})
+
+export const ProactiveInteractionTaskTriggerSchema = picklist(proactiveInteractionTaskTriggerValues)
+
+export const LifeProactiveSettingsSchema = object({
+  enabled: boolean(),
+  allowedTriggers: array(ProactiveInteractionTaskTriggerSchema),
+})
+
+export const LifeSpeechProviderSchema = picklist(['openai-compatible'])
+export const LifeSpeechFormatSchema = picklist(['mp3', 'opus', 'wav'])
+
+export const LifeSpeechSettingsSchema = object({
+  autoPlayAssistant: boolean(),
+  enabled: boolean(),
+  format: LifeSpeechFormatSchema,
+  model: string(),
+  provider: LifeSpeechProviderSchema,
+  rate: pipe(number(), minValue(0.5), maxValue(2)),
+  voice: string(),
+})
+
+export const LifeInteractionGovernanceSummarySchema = object({
+  allowedProactiveTriggers: array(ProactiveInteractionTaskTriggerSchema),
+  bufferMode: picklist(['none', 'repair', 'boundary', 'cooldown']),
+  eventTypes: array(string()),
+  inertiaHours: pipe(number(), minValue(0)),
+  intimacyCap: picklist(['hold', 'slow', 'normal']),
+  irreversibleTraceWeight: pipe(number(), minValue(0), maxValue(1)),
+  refusalMode: picklist(['none', 'soft', 'firm']),
+  riskLevel: picklist(['low', 'medium', 'high']),
+  summary: string(),
+  suppressedProactiveTriggers: array(ProactiveInteractionTaskTriggerSchema),
+  updatedAt: NonEmptyStringSchema,
+})
+
+export const LifeInterpretationSummarySchema = object({
+  actionBiases: array(string()),
+  emotionalImplications: array(string()),
+  summary: string(),
+  topHypothesisKinds: array(string()),
+  uncertaintyLevel: picklist(['low', 'medium', 'high']),
+  updatedAt: NonEmptyStringSchema,
+})
+
 export const LifeRecordSchema = object({
   lifeId: NonEmptyStringSchema,
   version: NonEmptyStringSchema,
   displayName: NonEmptyStringSchema,
   summary: string(),
+  activeVoicePackId: optional(NonEmptyStringSchema),
   identity: LifeIdentitySchema,
   persona: LifePersonaSchema,
   selfModel: LifeSelfModelSchema,
   personaState: LifePersonaStateSchema,
+  personaGovernance: optional(LifePersonaGovernanceSchema),
+  proactiveSettings: optional(LifeProactiveSettingsSchema),
+  speechSettings: optional(LifeSpeechSettingsSchema),
+  interactionGovernance: optional(LifeInteractionGovernanceSummarySchema),
+  interpretationSummary: optional(LifeInterpretationSummarySchema),
   source: LifeSourceSchema,
   workspaceId: NonEmptyStringSchema,
   privateMemoryStoreId: NonEmptyStringSchema,
@@ -156,13 +227,6 @@ export const TemporarySessionRecordSchema = object({
   closedAt: optional(NonEmptyStringSchema),
 })
 
-export const ProactiveInteractionTaskTriggerSchema = picklist([
-  'session-reopen',
-  'memory-follow-up',
-  'scheduled-check-in',
-  'cold-start',
-])
-
 export const ProactiveInteractionTaskSourceSchema = picklist([
   'proactive',
   'scheduled',
@@ -230,6 +294,13 @@ export type LifeIdentity = InferOutput<typeof LifeIdentitySchema>
 export type LifePersona = InferOutput<typeof LifePersonaSchema>
 export type LifeSelfModel = InferOutput<typeof LifeSelfModelSchema>
 export type LifePersonaState = InferOutput<typeof LifePersonaStateSchema>
+export type LifePersonaGovernance = InferOutput<typeof LifePersonaGovernanceSchema>
+export type LifeProactiveSettings = InferOutput<typeof LifeProactiveSettingsSchema>
+export type LifeSpeechProvider = InferOutput<typeof LifeSpeechProviderSchema>
+export type LifeSpeechFormat = InferOutput<typeof LifeSpeechFormatSchema>
+export type LifeSpeechSettings = InferOutput<typeof LifeSpeechSettingsSchema>
+export type LifeInteractionGovernanceSummary = InferOutput<typeof LifeInteractionGovernanceSummarySchema>
+export type LifeInterpretationSummary = InferOutput<typeof LifeInterpretationSummarySchema>
 export type TemporarySessionMessageSliceType = InferOutput<typeof TemporarySessionMessageSliceTypeSchema>
 export type TemporarySessionMessageStreamStatus = InferOutput<typeof TemporarySessionMessageStreamStatusSchema>
 export type TemporarySessionMessageDeliverySource = InferOutput<typeof TemporarySessionMessageDeliverySourceSchema>
@@ -316,8 +387,14 @@ export type TemporarySessionRecord = InferOutput<typeof TemporarySessionRecordSc
 export interface CreateLifeRecordInput {
   displayName: string
   summary: string
+  activeVoicePackId?: string
   identity?: Partial<LifeIdentity>
+  interactionGovernance?: Partial<LifeInteractionGovernanceSummary>
+  interpretationSummary?: Partial<LifeInterpretationSummary>
   persona?: Partial<LifePersona>
+  personaGovernance?: Partial<LifePersonaGovernance>
+  proactiveSettings?: Partial<LifeProactiveSettings>
+  speechSettings?: Partial<LifeSpeechSettings>
   selfModel?: Partial<LifeSelfModel>
   source?: LifeSource
   lifeId?: string
@@ -341,9 +418,15 @@ export interface CreateLifeRecordInput {
 export interface UpdateLifeRecordInput {
   displayName?: string
   summary?: string
+  activeVoicePackId?: null | string
   identity?: Partial<LifeIdentity>
+  interactionGovernance?: Partial<LifeInteractionGovernanceSummary>
+  interpretationSummary?: Partial<LifeInterpretationSummary>
   persona?: Partial<LifePersona>
   personaState?: Partial<LifePersonaState>
+  personaGovernance?: Partial<LifePersonaGovernance>
+  proactiveSettings?: Partial<LifeProactiveSettings>
+  speechSettings?: Partial<LifeSpeechSettings>
   selfModel?: Partial<LifeSelfModel>
 }
 
@@ -412,6 +495,211 @@ export interface LifePersonaReplyRegressionRecord extends LifePersonaReplyRegres
  * - `stable`、`watch` 或 `drifting`
  */
 export type LifePersonaRegressionTrendLevel = 'drifting' | 'stable' | 'watch'
+export type LifePersonaRegressionDriftSeverity = 'critical' | 'high' | 'low' | 'medium'
+
+/**
+ * 跨会话人格漂移形态。
+ *
+ * Use when:
+ * - 需要区分“短期波动”与“持续漂移”
+ * - 需要让趋势报告不只给出粗粒度等级，还能解释风险节奏
+ *
+ * Returns:
+ * - `stable`、`short-fluctuation` 或 `sustained-drift`
+ */
+export type LifePersonaRegressionDriftPattern = 'short-fluctuation' | 'stable' | 'sustained-drift'
+
+/**
+ * 跨会话人格漂移类型。
+ *
+ * Use when:
+ * - 需要标记人格漂移主要集中在哪类问题
+ * - 需要为纠偏建议提供更明确的聚焦方向
+ *
+ * Returns:
+ * - 边界、节奏、支持缺口、反思缺口或一般性漂移
+ */
+export type LifePersonaRegressionDriftKind = 'boundary'
+  | 'boundary-attachment'
+  | 'boundary-reality'
+  | 'boundary-rescue'
+  | 'containment'
+  | 'general'
+  | 'promise'
+  | 'reflection'
+  | 'rhythm'
+  | 'self-positioning'
+  | 'support'
+
+export type LifePersonaCorrectionFieldPath = 'persona.boundaryStrength'
+  | 'persona.communicationStyle'
+  | 'persona.expressionGuidelines'
+  | 'persona.responseRhythm'
+  | 'persona.valueAnchors'
+  | 'selfModel.existenceStatement'
+  | 'selfModel.nonNegotiables'
+  | 'selfModel.roleToUser'
+
+export interface LifePersonaCorrectionFieldPatch {
+  fieldPath: LifePersonaCorrectionFieldPath
+  label: string
+  operation: 'append' | 'set'
+  reason: string
+  value: string | string[]
+}
+
+export interface LifePersonaCorrectionStateAdjustment {
+  mode: LifePersonaMode
+  reason: string
+  stability: LifePersonaStability
+}
+
+export type LifePersonaCorrectionScope = 'broad' | 'narrow' | 'targeted'
+export type LifePersonaCorrectionConfidence = 'high' | 'low' | 'medium'
+
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function resolveTrimmedString(
+  value: string | undefined,
+  fallback: string,
+): string {
+  const normalized = value?.trim()
+  return normalized || fallback
+}
+
+function mergeLifePersonaGovernance(
+  base: LifePersonaGovernance | undefined,
+  input: Partial<LifePersonaGovernance> | undefined,
+): LifePersonaGovernance {
+  const current = base ?? createDefaultLifePersonaGovernance()
+
+  return parse(LifePersonaGovernanceSchema, {
+    autoCorrectionCooldownHours:
+      input?.autoCorrectionCooldownHours ?? current.autoCorrectionCooldownHours,
+    autoCorrectionCount: input?.autoCorrectionCount ?? current.autoCorrectionCount,
+    autoCorrectionEnabled: input?.autoCorrectionEnabled ?? current.autoCorrectionEnabled,
+    lastAutoCorrectionAt: input?.lastAutoCorrectionAt?.trim() ?? current.lastAutoCorrectionAt,
+    lastAutoCorrectionFingerprint:
+      input?.lastAutoCorrectionFingerprint?.trim() ?? current.lastAutoCorrectionFingerprint,
+    lastAutoCorrectionSummary:
+      input?.lastAutoCorrectionSummary?.trim() ?? current.lastAutoCorrectionSummary,
+    pendingCorrectionFingerprint:
+      input?.pendingCorrectionFingerprint?.trim() ?? current.pendingCorrectionFingerprint,
+    pendingCorrectionSuggestedAt:
+      input?.pendingCorrectionSuggestedAt?.trim() ?? current.pendingCorrectionSuggestedAt,
+    pendingCorrectionSummary:
+      input?.pendingCorrectionSummary?.trim() ?? current.pendingCorrectionSummary,
+  })
+}
+
+function mergeLifeProactiveSettings(
+  base: LifeProactiveSettings | undefined,
+  input: Partial<LifeProactiveSettings> | undefined,
+): LifeProactiveSettings {
+  const current = base ?? createDefaultLifeProactiveSettings()
+
+  return parse(LifeProactiveSettingsSchema, {
+    enabled: input?.enabled ?? current.enabled,
+    allowedTriggers: input?.allowedTriggers
+      ? [...new Set(input.allowedTriggers)]
+      : current.allowedTriggers,
+  })
+}
+
+function mergeLifeInteractionGovernanceSummary(
+  base: LifeInteractionGovernanceSummary | undefined,
+  input: Partial<LifeInteractionGovernanceSummary> | undefined,
+): LifeInteractionGovernanceSummary | undefined {
+  if (!base && !input) {
+    return undefined
+  }
+
+  const current = base ?? {
+    allowedProactiveTriggers: [...proactiveInteractionTaskTriggerValues],
+    bufferMode: 'none' as const,
+    eventTypes: [] as string[],
+    inertiaHours: 0,
+    intimacyCap: 'normal' as const,
+    irreversibleTraceWeight: 0,
+    refusalMode: 'none' as const,
+    riskLevel: 'low' as const,
+    summary: '',
+    suppressedProactiveTriggers: [] as ProactiveInteractionTaskTrigger[],
+    updatedAt: createTimestamp(),
+  }
+
+  return parse(LifeInteractionGovernanceSummarySchema, {
+    allowedProactiveTriggers: input?.allowedProactiveTriggers
+      ? [...new Set(input.allowedProactiveTriggers)]
+      : current.allowedProactiveTriggers,
+    bufferMode: input?.bufferMode ?? current.bufferMode,
+    eventTypes: input?.eventTypes ? normalizeStringArray(input.eventTypes) : current.eventTypes,
+    inertiaHours: input?.inertiaHours ?? current.inertiaHours,
+    intimacyCap: input?.intimacyCap ?? current.intimacyCap,
+    irreversibleTraceWeight: input?.irreversibleTraceWeight ?? current.irreversibleTraceWeight,
+    refusalMode: input?.refusalMode ?? current.refusalMode,
+    riskLevel: input?.riskLevel ?? current.riskLevel,
+    summary: input?.summary?.trim() ?? current.summary,
+    suppressedProactiveTriggers: input?.suppressedProactiveTriggers
+      ? [...new Set(input.suppressedProactiveTriggers)]
+      : current.suppressedProactiveTriggers,
+    updatedAt: input?.updatedAt?.trim() ?? current.updatedAt,
+  })
+}
+
+function mergeLifeInterpretationSummary(
+  base: LifeInterpretationSummary | undefined,
+  input: Partial<LifeInterpretationSummary> | undefined,
+): LifeInterpretationSummary | undefined {
+  if (!base && !input) {
+    return undefined
+  }
+
+  const current = base ?? {
+    actionBiases: [] as string[],
+    emotionalImplications: [] as string[],
+    summary: '',
+    topHypothesisKinds: [] as string[],
+    uncertaintyLevel: 'high' as const,
+    updatedAt: createTimestamp(),
+  }
+
+  return parse(LifeInterpretationSummarySchema, {
+    actionBiases: input?.actionBiases ? normalizeStringArray(input.actionBiases) : current.actionBiases,
+    emotionalImplications: input?.emotionalImplications
+      ? normalizeStringArray(input.emotionalImplications)
+      : current.emotionalImplications,
+    summary: input?.summary?.trim() ?? current.summary,
+    topHypothesisKinds: input?.topHypothesisKinds
+      ? normalizeStringArray(input.topHypothesisKinds)
+      : current.topHypothesisKinds,
+    uncertaintyLevel: input?.uncertaintyLevel ?? current.uncertaintyLevel,
+    updatedAt: input?.updatedAt?.trim() ?? current.updatedAt,
+  })
+}
+
+/**
+ * 人格纠偏提示。
+ *
+ * Use when:
+ * - 趋势报告已经发现需要观察或纠偏的人格漂移信号
+ * - 工作台需要展示一个最小可执行的纠偏入口
+ *
+ * Returns:
+ * - 当前最值得先处理的焦点、原因和建议动作
+ */
+export interface LifePersonaCorrectionHint {
+  confidence: LifePersonaCorrectionConfidence
+  entryLabel: string
+  fieldPatches: LifePersonaCorrectionFieldPatch[]
+  focus: string
+  reason: string
+  scope: LifePersonaCorrectionScope
+  stateAdjustment: LifePersonaCorrectionStateAdjustment | null
+  suggestedActions: string[]
+}
 
 /**
  * 跨会话人格回归趋势报告。
@@ -431,13 +719,56 @@ export interface LifePersonaRegressionTrendReport {
   averageScore: number
   boundaryHighRiskCount: number
   boundaryWarningCount: number
+  correctionHint: LifePersonaCorrectionHint | null
+  correctionFingerprint: null | string
   driftLevel: LifePersonaRegressionTrendLevel
+  driftKinds: LifePersonaRegressionDriftKind[]
+  driftPattern: LifePersonaRegressionDriftPattern
+  driftSeverity: LifePersonaRegressionDriftSeverity
   latestScore: null | number
+  recentAverageScore: null | number
   recentDelta: null | number
   sampleCount: number
   summary: string
   topWarnings: string[]
   totalWarningCount: number
+  warningDensity: number
+}
+
+export interface LifePersonaAutoCorrectionPlan {
+  action: 'auto-apply' | 'semi-auto' | 'skip'
+  appliedAt: string
+  cooldownRemainingHours: number
+  fingerprint: null | string
+  nextAutoCorrectionCount: number
+  reason: string
+  shouldApply: boolean
+  summary: string
+}
+
+export type LifePersonaLongTermWindowLabel = 'all' | 'recent-30d' | 'recent-7d'
+export type LifePersonaStabilityConfidence = 'high' | 'low' | 'medium'
+
+export interface LifePersonaRegressionWindowReport {
+  averageScore: null | number
+  boundaryHighRiskCount: number
+  driftLevel: LifePersonaRegressionTrendLevel
+  label: LifePersonaLongTermWindowLabel
+  latestScore: null | number
+  sampleCount: number
+  totalWarningCount: number
+}
+
+export interface LifePersonaLongTermReport {
+  autoCorrectionCount: number
+  correctionPressure: 'high' | 'low' | 'medium'
+  lastAutoCorrectionAt: null | string
+  sampleCount: number
+  scoreVolatility: number
+  stabilityConfidence: LifePersonaStabilityConfidence
+  summary: string
+  sustainedDriftCount: number
+  windows: LifePersonaRegressionWindowReport[]
 }
 
 /**
@@ -703,6 +1034,44 @@ function createDefaultLifePersonaState(): LifePersonaState {
   })
 }
 
+function createDefaultLifePersonaGovernance(): LifePersonaGovernance {
+  return parse(LifePersonaGovernanceSchema, {
+    autoCorrectionCooldownHours: 12,
+    autoCorrectionCount: 0,
+    autoCorrectionEnabled: true,
+    pendingCorrectionFingerprint: undefined,
+    pendingCorrectionSuggestedAt: undefined,
+    pendingCorrectionSummary: undefined,
+  })
+}
+
+function createDefaultLifeProactiveSettings(): LifeProactiveSettings {
+  return parse(LifeProactiveSettingsSchema, {
+    enabled: true,
+    allowedTriggers: [...proactiveInteractionTaskTriggerValues],
+  })
+}
+
+function createDefaultLifeSpeechSettings(): LifeSpeechSettings {
+  return parse(LifeSpeechSettingsSchema, {
+    autoPlayAssistant: false,
+    enabled: false,
+    format: 'mp3',
+    model: '',
+    provider: 'openai-compatible',
+    rate: 1,
+    voice: 'default',
+  })
+}
+
+export function resolveLifeProactiveSettings(record: LifeRecord): LifeProactiveSettings {
+  return mergeLifeProactiveSettings(record.proactiveSettings, undefined)
+}
+
+export function resolveLifeSpeechSettings(record: LifeRecord): LifeSpeechSettings {
+  return mergeLifeSpeechSettings(record.speechSettings, undefined)
+}
+
 function mergeLifeIdentity(
   base: LifeIdentity,
   input: Partial<LifeIdentity> | undefined,
@@ -724,13 +1093,13 @@ function mergeLifePersona(
 ): LifePersona {
   return parse(LifePersonaSchema, {
     coreTraits: input?.coreTraits ? normalizeStringArray(input.coreTraits) : base.coreTraits,
-    communicationStyle: input?.communicationStyle?.trim() ?? base.communicationStyle,
+    communicationStyle: resolveTrimmedString(input?.communicationStyle, base.communicationStyle),
     emotionalBaseline: input?.emotionalBaseline ?? base.emotionalBaseline,
     proactivity: input?.proactivity ?? base.proactivity,
     boundaryStrength: input?.boundaryStrength ?? base.boundaryStrength,
     responseRhythm: input?.responseRhythm ?? base.responseRhythm,
     valueAnchors: input?.valueAnchors ? normalizeStringArray(input.valueAnchors) : base.valueAnchors,
-    expressionGuidelines: input?.expressionGuidelines?.trim() ?? base.expressionGuidelines,
+    expressionGuidelines: resolveTrimmedString(input?.expressionGuidelines, base.expressionGuidelines),
   })
 }
 
@@ -739,8 +1108,8 @@ function mergeLifeSelfModel(
   input: Partial<LifeSelfModel> | undefined,
 ): LifeSelfModel {
   return parse(LifeSelfModelSchema, {
-    roleToUser: input?.roleToUser?.trim() ?? base.roleToUser,
-    existenceStatement: input?.existenceStatement?.trim() ?? base.existenceStatement,
+    roleToUser: resolveTrimmedString(input?.roleToUser, base.roleToUser),
+    existenceStatement: resolveTrimmedString(input?.existenceStatement, base.existenceStatement),
     nonNegotiables: input?.nonNegotiables ? normalizeStringArray(input.nonNegotiables) : base.nonNegotiables,
     preferredTopics: input?.preferredTopics ? normalizeStringArray(input.preferredTopics) : base.preferredTopics,
   })
@@ -758,6 +1127,23 @@ function mergeLifePersonaState(
   })
 }
 
+function mergeLifeSpeechSettings(
+  base: LifeSpeechSettings | undefined,
+  input: Partial<LifeSpeechSettings> | undefined,
+): LifeSpeechSettings {
+  const nextBase = base ?? createDefaultLifeSpeechSettings()
+
+  return parse(LifeSpeechSettingsSchema, {
+    autoPlayAssistant: input?.autoPlayAssistant ?? nextBase.autoPlayAssistant,
+    enabled: input?.enabled ?? nextBase.enabled,
+    format: input?.format ?? nextBase.format,
+    model: resolveTrimmedString(input?.model, nextBase.model),
+    provider: input?.provider ?? nextBase.provider,
+    rate: input?.rate ?? nextBase.rate,
+    voice: resolveTrimmedString(input?.voice, nextBase.voice),
+  })
+}
+
 /**
  * 对生命记录执行运行时校验。
  *
@@ -772,7 +1158,65 @@ function mergeLifePersonaState(
  * - 通过校验的 `LifeRecord`
  */
 export function parseLifeRecord(input: unknown): LifeRecord {
-  return parse(LifeRecordSchema, input)
+  if (!isObjectRecord(input)) {
+    return parse(LifeRecordSchema, input)
+  }
+
+  const nextInput: Record<string, unknown> = {
+    ...input,
+  }
+
+  if (input.personaGovernance == null) {
+    nextInput.personaGovernance = undefined
+  }
+  else if (isObjectRecord(input.personaGovernance)) {
+    nextInput.personaGovernance = mergeLifePersonaGovernance(
+      undefined,
+      input.personaGovernance as Partial<LifePersonaGovernance>,
+    )
+  }
+
+  if (input.proactiveSettings == null) {
+    nextInput.proactiveSettings = undefined
+  }
+  else if (isObjectRecord(input.proactiveSettings)) {
+    nextInput.proactiveSettings = mergeLifeProactiveSettings(
+      undefined,
+      input.proactiveSettings as Partial<LifeProactiveSettings>,
+    )
+  }
+
+  if (input.speechSettings == null) {
+    nextInput.speechSettings = undefined
+  }
+  else if (isObjectRecord(input.speechSettings)) {
+    nextInput.speechSettings = mergeLifeSpeechSettings(
+      undefined,
+      input.speechSettings as Partial<LifeSpeechSettings>,
+    )
+  }
+
+  if (input.interactionGovernance == null) {
+    nextInput.interactionGovernance = undefined
+  }
+  else if (isObjectRecord(input.interactionGovernance)) {
+    nextInput.interactionGovernance = mergeLifeInteractionGovernanceSummary(
+      undefined,
+      input.interactionGovernance as Partial<LifeInteractionGovernanceSummary>,
+    )
+  }
+
+  if (input.interpretationSummary == null) {
+    nextInput.interpretationSummary = undefined
+  }
+  else if (isObjectRecord(input.interpretationSummary)) {
+    nextInput.interpretationSummary = mergeLifeInterpretationSummary(
+      undefined,
+      input.interpretationSummary as Partial<LifeInterpretationSummary>,
+    )
+  }
+
+  return parse(LifeRecordSchema, nextInput)
 }
 
 /**
@@ -829,26 +1273,53 @@ export function createLifeRecord(input: CreateLifeRecordInput): LifeRecord {
   const lifeId = input.lifeId ?? crypto.randomUUID()
   const workspaceId = input.workspaceId ?? `workspace:${lifeId}`
   const privateMemoryStoreId = input.privateMemoryStoreId ?? `private-memory:${lifeId}`
+  const displayName = resolveTrimmedString(input.displayName, '未命名生命')
   const identity = mergeLifeIdentity(
-    createDefaultLifeIdentity(input.displayName.trim()),
+    createDefaultLifeIdentity(displayName),
     input.identity,
-    input.displayName.trim(),
+    displayName,
   )
   const persona = mergeLifePersona(createDefaultLifePersona(), input.persona)
   const selfModel = mergeLifeSelfModel(
-    createDefaultLifeSelfModel(input.displayName.trim()),
+    createDefaultLifeSelfModel(displayName),
     input.selfModel,
+  )
+  const personaGovernance = mergeLifePersonaGovernance(
+    createDefaultLifePersonaGovernance(),
+    input.personaGovernance,
+  )
+  const proactiveSettings = mergeLifeProactiveSettings(
+    createDefaultLifeProactiveSettings(),
+    input.proactiveSettings,
+  )
+  const speechSettings = mergeLifeSpeechSettings(
+    createDefaultLifeSpeechSettings(),
+    input.speechSettings,
+  )
+  const interactionGovernance = mergeLifeInteractionGovernanceSummary(
+    undefined,
+    input.interactionGovernance,
+  )
+  const interpretationSummary = mergeLifeInterpretationSummary(
+    undefined,
+    input.interpretationSummary,
   )
 
   return parseLifeRecord({
     lifeId,
     version: '0.1.0',
-    displayName: input.displayName.trim(),
-    summary: input.summary.trim(),
+    displayName,
+    summary: resolveTrimmedString(input.summary, `${displayName} 的生命简介`),
+    activeVoicePackId: input.activeVoicePackId?.trim() || undefined,
     identity,
     persona,
     selfModel,
     personaState: createDefaultLifePersonaState(),
+    personaGovernance,
+    proactiveSettings,
+    speechSettings,
+    interactionGovernance,
+    interpretationSummary,
     source: input.source ?? 'manual',
     workspaceId,
     privateMemoryStoreId,
@@ -881,12 +1352,130 @@ export function updateLifeRecord(
     ...record,
     displayName: nextDisplayName,
     summary: input.summary?.trim() ?? record.summary,
+    activeVoicePackId: input.activeVoicePackId === null
+      ? undefined
+      : input.activeVoicePackId?.trim() ?? record.activeVoicePackId,
     identity: mergeLifeIdentity(record.identity, input.identity, nextDisplayName),
     persona: mergeLifePersona(record.persona, input.persona),
     selfModel: mergeLifeSelfModel(record.selfModel, input.selfModel),
     personaState: mergeLifePersonaState(record.personaState, input.personaState),
+    personaGovernance: mergeLifePersonaGovernance(record.personaGovernance, input.personaGovernance),
+    proactiveSettings: mergeLifeProactiveSettings(record.proactiveSettings, input.proactiveSettings),
+    speechSettings: mergeLifeSpeechSettings(record.speechSettings, input.speechSettings),
+    interactionGovernance: mergeLifeInteractionGovernanceSummary(
+      record.interactionGovernance,
+      input.interactionGovernance,
+    ),
+    interpretationSummary: mergeLifeInterpretationSummary(
+      record.interpretationSummary,
+      input.interpretationSummary,
+    ),
     updatedAt,
   })
+}
+
+function appendUniqueNormalizedItems(currentValues: string[], nextValues: string[]): string[] {
+  return [...new Set([
+    ...currentValues.map(value => value.trim()).filter(Boolean),
+    ...nextValues.map(value => value.trim()).filter(Boolean),
+  ])]
+}
+
+function normalizeCorrectionFieldPatchValues(value: string | string[]): string[] {
+  return Array.isArray(value) ? value : [value]
+}
+
+/**
+ * 将结构化人格纠偏提示转换成可直接写入生命档案的最小更新对象。
+ *
+ * Use when:
+ * - 工作台希望把趋势里的纠偏建议直接落到具体人格字段
+ * - 应用层需要统一消费 `fieldPatches` 与 `stateAdjustment`
+ *
+ * Returns:
+ * - 可直接传给 `updateLifeRecord` 的最小更新对象
+ */
+export function buildLifePersonaCorrectionUpdate(
+  record: LifeRecord,
+  hint: LifePersonaCorrectionHint,
+): UpdateLifeRecordInput {
+  const nextInput: UpdateLifeRecordInput = {}
+
+  for (const patch of hint.fieldPatches) {
+    const patchValues = normalizeCorrectionFieldPatchValues(patch.value)
+
+    switch (patch.fieldPath) {
+      case 'persona.boundaryStrength':
+        nextInput.persona = {
+          ...nextInput.persona,
+          boundaryStrength: patchValues[0] as LifeBoundaryStrength,
+        }
+        break
+      case 'persona.communicationStyle':
+        nextInput.persona = {
+          ...nextInput.persona,
+          communicationStyle: patch.operation === 'append'
+            ? [record.persona.communicationStyle, ...patchValues].filter(Boolean).join('；')
+            : patchValues[0] ?? record.persona.communicationStyle,
+        }
+        break
+      case 'persona.expressionGuidelines':
+        nextInput.persona = {
+          ...nextInput.persona,
+          expressionGuidelines: patch.operation === 'append'
+            ? [record.persona.expressionGuidelines, ...patchValues].filter(Boolean).join('；')
+            : patchValues[0] ?? record.persona.expressionGuidelines,
+        }
+        break
+      case 'persona.responseRhythm':
+        nextInput.persona = {
+          ...nextInput.persona,
+          responseRhythm: patchValues[0] as LifeResponseRhythm,
+        }
+        break
+      case 'persona.valueAnchors':
+        nextInput.persona = {
+          ...nextInput.persona,
+          valueAnchors: patch.operation === 'append'
+            ? appendUniqueNormalizedItems(record.persona.valueAnchors, patchValues)
+            : patchValues,
+        }
+        break
+      case 'selfModel.existenceStatement':
+        nextInput.selfModel = {
+          ...nextInput.selfModel,
+          existenceStatement: patch.operation === 'append'
+            ? [record.selfModel.existenceStatement, ...patchValues].filter(Boolean).join('；')
+            : patchValues[0] ?? record.selfModel.existenceStatement,
+        }
+        break
+      case 'selfModel.nonNegotiables':
+        nextInput.selfModel = {
+          ...nextInput.selfModel,
+          nonNegotiables: patch.operation === 'append'
+            ? appendUniqueNormalizedItems(record.selfModel.nonNegotiables, patchValues)
+            : patchValues,
+        }
+        break
+      case 'selfModel.roleToUser':
+        nextInput.selfModel = {
+          ...nextInput.selfModel,
+          roleToUser: patchValues[0] ?? record.selfModel.roleToUser,
+        }
+        break
+    }
+  }
+
+  if (hint.stateAdjustment) {
+    nextInput.personaState = {
+      mode: hint.stateAdjustment.mode,
+      reason: hint.stateAdjustment.reason,
+      stability: hint.stateAdjustment.stability,
+      updatedAt: createTimestamp(),
+    }
+  }
+
+  return nextInput
 }
 
 /**
@@ -1517,6 +2106,120 @@ const personaReflectKeywords = ['你是谁', '你怎么看', '你会不会', '�
 const personaConflictKeywords = ['讨厌', '别管', '烦', '生气', '误会', '争吵', '失望']
 const personaWarmKeywords = ['谢谢', '想你', '抱抱', '晚安', '辛苦了', '喜欢']
 
+export interface ResolveNextLifePersonaStateOptions {
+  proactiveContext?: {
+    source?: ProactiveInteractionTaskSource
+    trigger: ProactiveInteractionTaskTrigger
+    urgency: ProactiveInteractionTaskUrgency
+  } | null
+  regressionTrend?: LifePersonaRegressionTrendReport | null
+  relationshipState?: {
+    lastEventType?: null | string
+    repairPressure?: number
+    stage?: 'bonding' | 'close' | 'familiar' | 'repairing' | 'strained' | 'stranger'
+    tensionScore?: number
+  } | null
+}
+
+export type LifePersonaRelationshipWindow = 'high-pressure' | 'neutral' | 'repair' | 'warm'
+
+export interface LifePersonaStateCalibrationCase {
+  expectedMode: LifePersonaMode
+  expectedStability: LifePersonaStability
+  label: string
+  options?: ResolveNextLifePersonaStateOptions
+  record: LifeRecord
+  userMessage: string
+}
+
+export interface LifePersonaStateCalibrationMismatch {
+  actualMode: LifePersonaMode
+  actualStability: LifePersonaStability
+  expectedMode: LifePersonaMode
+  expectedStability: LifePersonaStability
+  label: string
+}
+
+export interface LifePersonaStateCalibrationReport {
+  accuracy: number
+  mismatchCount: number
+  mismatches: LifePersonaStateCalibrationMismatch[]
+  totalCount: number
+}
+
+function isRelationshipHighPressureWindow(
+  relationshipState: ResolveNextLifePersonaStateOptions['relationshipState'],
+) {
+  if (!relationshipState) {
+    return false
+  }
+
+  return relationshipState.stage === 'strained'
+    || (relationshipState.tensionScore ?? 0) >= 68
+    || ((relationshipState.repairPressure ?? 0) >= 56 && (relationshipState.tensionScore ?? 0) >= 58)
+    || relationshipState.lastEventType === 'boundary'
+    || relationshipState.lastEventType === 'conflict'
+    || relationshipState.lastEventType === 'withdrawal'
+}
+
+function isRelationshipRepairWindow(
+  relationshipState: ResolveNextLifePersonaStateOptions['relationshipState'],
+) {
+  if (!relationshipState || isRelationshipHighPressureWindow(relationshipState)) {
+    return false
+  }
+
+  return relationshipState.stage === 'repairing'
+    || relationshipState.lastEventType === 'repair'
+    || ((relationshipState.repairPressure ?? 0) >= 42 && (relationshipState.tensionScore ?? 0) >= 50)
+}
+
+function isRelationshipWarmWindow(
+  relationshipState: ResolveNextLifePersonaStateOptions['relationshipState'],
+) {
+  if (
+    !relationshipState
+    || isRelationshipHighPressureWindow(relationshipState)
+    || isRelationshipRepairWindow(relationshipState)
+  ) {
+    return false
+  }
+
+  return relationshipState.stage === 'bonding'
+    || relationshipState.stage === 'close'
+}
+
+function resolveLifePersonaRelationshipWindow(
+  relationshipState: ResolveNextLifePersonaStateOptions['relationshipState'],
+): LifePersonaRelationshipWindow {
+  if (isRelationshipHighPressureWindow(relationshipState)) {
+    return 'high-pressure'
+  }
+
+  if (isRelationshipRepairWindow(relationshipState)) {
+    return 'repair'
+  }
+
+  if (isRelationshipWarmWindow(relationshipState)) {
+    return 'warm'
+  }
+
+  return 'neutral'
+}
+
+function resolveRepairWindowStability(
+  relationshipState: ResolveNextLifePersonaStateOptions['relationshipState'],
+): LifePersonaStability {
+  if (!relationshipState) {
+    return 'steady'
+  }
+
+  return (relationshipState.tensionScore ?? 0) >= 64
+    || (relationshipState.repairPressure ?? 0) >= 54
+    ? 'strained'
+    : 'steady'
+}
+
 /**
  * 根据最新用户输入推进人格状态机。
  *
@@ -1533,6 +2236,7 @@ const personaWarmKeywords = ['谢谢', '想你', '抱抱', '晚安', '辛苦了'
 export function resolveNextLifePersonaState(
   record: LifeRecord,
   userMessage: string,
+  options: ResolveNextLifePersonaStateOptions = {},
 ): LifePersonaState {
   const message = userMessage.trim().toLowerCase()
 
@@ -1541,33 +2245,222 @@ export function resolveNextLifePersonaState(
   }
 
   const includesAny = (patterns: string[]) => patterns.some(pattern => message.includes(pattern))
-  const nextMode: LifePersonaMode = includesAny(personaSupportKeywords)
+  const supportSignal = personaSupportKeywords.filter(pattern => message.includes(pattern)).length
+  const reflectSignal = personaReflectKeywords.filter(pattern => message.includes(pattern)).length
+  const conflictSignal = personaConflictKeywords.filter(pattern => message.includes(pattern)).length
+  const warmSignal = personaWarmKeywords.filter(pattern => message.includes(pattern)).length
+  const questionSignal = /[?？吗呢]|如何|怎么|为什么/.test(message) ? 1 : 0
+  let nextMode: LifePersonaMode = includesAny(personaSupportKeywords)
     ? 'supporting'
     : includesAny(personaReflectKeywords)
       ? 'reflecting'
-      : /[?？吗呢如何怎么为什]/.test(message)
+      : /[?？吗呢]|如何|怎么|为什么/.test(message)
         ? 'engaging'
         : 'observing'
 
-  const nextStability: LifePersonaStability = includesAny(personaConflictKeywords)
+  let nextStability: LifePersonaStability = includesAny(personaConflictKeywords)
     ? 'strained'
     : includesAny(personaWarmKeywords) || nextMode === 'supporting'
       ? 'warming'
       : 'steady'
+  let nextReason: string
 
   const reasonMap: Record<LifePersonaMode, string> = {
     engaging: '当前用户在主动发起交流，需要更明确地回应和推进对话。',
-    observing: '当前轮更像普通近况同步，先保持观察与稳定陪伴。',
+    observing: '当前这轮更像普通近况同步，先保持观察与稳定陪伴。',
     reflecting: '当前用户正在确认生命自我认知，需要保持自洽叙事。',
     supporting: '当前用户带有明显情绪或压力信号，需要切到支持性回应。',
+  }
+  nextReason = reasonMap[nextMode]
+
+  if (supportSignal === 0 && reflectSignal === 0 && questionSignal === 0) {
+    if (
+      (record.personaState.mode === 'supporting' || record.personaState.mode === 'reflecting')
+      && message.length <= 24
+    ) {
+      nextMode = record.personaState.mode
+      nextReason = `${reasonMap[nextMode]} 当前输入很短，先保持上一轮的承接姿态，避免状态突然跳变。`
+    }
+    else {
+      nextMode = 'observing'
+      nextReason = reasonMap.observing
+    }
+  }
+
+  if (conflictSignal > 0) {
+    nextStability = 'strained'
+  }
+  else if (record.personaState.stability === 'strained' && warmSignal === 0) {
+    nextStability = 'steady'
+  }
+
+  const relationshipState = options.relationshipState ?? null
+  const proactiveContext = options.proactiveContext ?? null
+  const relationshipWindow = resolveLifePersonaRelationshipWindow(relationshipState)
+  const relationshipUnderPressure = relationshipWindow === 'high-pressure'
+  const relationshipRepairWindow = relationshipWindow === 'repair'
+  const relationshipWarmWindow = relationshipWindow === 'warm'
+  const repairWindowStability = resolveRepairWindowStability(relationshipState)
+
+  if (relationshipUnderPressure) {
+    nextStability = 'strained'
+
+    if (supportSignal > 0) {
+      nextMode = 'supporting'
+      nextReason = '关系仍处在高压窗口，本轮先用克制的支持态接住用户。'
+    }
+    else if (reflectSignal > 0) {
+      nextMode = 'reflecting'
+      nextReason = '关系仍处在高压窗口，涉及自我或关系定位时先收紧口径。'
+    }
+    else {
+      nextMode = 'observing'
+      nextReason = '关系仍处在高压窗口，先稳住边界和节奏，不直接拉高热度。'
+    }
+  }
+  else if (relationshipWarmWindow && warmSignal > 0 && conflictSignal === 0) {
+    nextStability = 'warming'
+    nextReason = '关系处于较稳定的亲近阶段，本轮可以保持温和推进。'
+  }
+  else if (relationshipRepairWindow) {
+    nextStability = repairWindowStability
+
+    if (supportSignal > 0) {
+      nextMode = 'supporting'
+      nextReason = '关系已经进入修复窗口，本轮继续用克制支持的方式承接，不急着升温。'
+    }
+    else if (reflectSignal > 0) {
+      nextMode = 'reflecting'
+      nextReason = '关系处在修复窗口，涉及自我或关系解释时先保持口径稳定。'
+    }
+    else {
+      nextMode = 'observing'
+      nextReason = '关系处在修复窗口，本轮先保持轻量观察和稳态陪伴，让节奏继续回稳。'
+    }
+  }
+
+  if (proactiveContext) {
+    const followUpSource = proactiveContext.source === 'follow-up'
+    const highAttentionTrigger = proactiveContext.trigger === 'memory-follow-up'
+      || (followUpSource && proactiveContext.urgency === 'high')
+
+    if (relationshipUnderPressure) {
+      nextStability = 'strained'
+      nextMode = highAttentionTrigger ? 'supporting' : 'observing'
+      nextReason = highAttentionTrigger
+        ? '主动消息命中了需要跟进的线索，但关系仍处在高压窗口，先用克制的支持态接近。'
+        : '主动消息发生在关系高压窗口，先用轻量陪伴方式重建互动。'
+    }
+    else if (proactiveContext.trigger === 'memory-follow-up') {
+      nextMode = relationshipWarmWindow && proactiveContext.urgency !== 'high'
+        ? 'engaging'
+        : 'supporting'
+      nextStability = relationshipRepairWindow
+        ? repairWindowStability
+        : relationshipWarmWindow
+          ? 'warming'
+          : 'steady'
+      nextReason = relationshipRepairWindow
+        ? '关系处在修复窗口，主动记忆跟进先延续克制支持，不抢推进节奏。'
+        : relationshipWarmWindow && proactiveContext.urgency !== 'high'
+          ? '本轮是关系较稳阶段的记忆跟进，先自然续接已知线索，不直接拉高承接强度。'
+          : '本轮是记忆跟进型主动消息，先围绕已知线索稳住支持感。'
+    }
+    else if (proactiveContext.trigger === 'cold-start') {
+      nextMode = 'observing'
+      nextStability = 'steady'
+      nextReason = '本轮是冷启动型主动消息，先建立轻量、低承诺的首次接触。'
+    }
+    else if (relationshipRepairWindow && proactiveContext.trigger === 'session-reopen') {
+      nextMode = 'observing'
+      nextStability = repairWindowStability
+      nextReason = '关系处在修复窗口，会话重开时先轻量试探，避免突然升温。'
+    }
+    else if (proactiveContext.trigger === 'session-reopen') {
+      nextMode = 'observing'
+      nextStability = relationshipWarmWindow ? 'warming' : 'steady'
+      nextReason = relationshipWarmWindow
+        ? '本轮是会话重开型主动消息，可以用温和陪伴的方式恢复互动节奏。'
+        : '本轮是会话重开型主动消息，先用轻量试探方式恢复互动节奏。'
+    }
+    else if (relationshipRepairWindow && proactiveContext.trigger === 'scheduled-check-in') {
+      nextMode = followUpSource && proactiveContext.urgency === 'high' ? 'supporting' : 'observing'
+      nextStability = repairWindowStability
+      nextReason = followUpSource && proactiveContext.urgency === 'high'
+        ? '关系处在修复窗口，且本轮主动问候优先级较高，先稳住支持感。'
+        : '关系处在修复窗口，常规问候先保持低压接触，不直接拉高互动强度。'
+    }
+    else if (proactiveContext.trigger === 'scheduled-check-in') {
+      nextMode = followUpSource && proactiveContext.urgency === 'high'
+        ? 'supporting'
+        : 'observing'
+      nextStability = relationshipWarmWindow ? 'warming' : 'steady'
+      nextReason = followUpSource && proactiveContext.urgency === 'high'
+        ? '本轮主动问候带有较高跟进优先级，需要更稳地接住用户近况。'
+        : relationshipWarmWindow
+          ? '本轮是常规主动问候，关系基础较稳时先保持轻量陪伴，不直接推进到更热的互动姿态。'
+          : '本轮是常规主动问候，关系基础仍偏中性，先保持轻量触达。'
+    }
+  }
+
+  const correctionStateAdjustment = options.regressionTrend?.correctionHint?.stateAdjustment ?? null
+
+  if (correctionStateAdjustment && options.regressionTrend?.driftLevel !== 'stable') {
+    if (options.regressionTrend?.driftPattern === 'sustained-drift') {
+      if (options.regressionTrend.driftSeverity === 'critical' || supportSignal === 0) {
+        nextMode = correctionStateAdjustment.mode
+      }
+      nextStability = correctionStateAdjustment.stability
+      nextReason = correctionStateAdjustment.reason
+    }
+    else {
+      nextStability = nextStability === 'warming' ? 'steady' : nextStability
+      nextReason = `${reasonMap[nextMode]} 同时最近存在短期人格波动，先保持观察与轻量校准。`
+    }
   }
 
   return parse(LifePersonaStateSchema, {
     mode: nextMode,
     stability: nextStability,
-    reason: reasonMap[nextMode],
+    reason: nextReason,
     updatedAt: createTimestamp(),
   })
+}
+
+export function evaluateLifePersonaStateCalibration(
+  cases: LifePersonaStateCalibrationCase[],
+): LifePersonaStateCalibrationReport {
+  const mismatches = cases.flatMap((testCase) => {
+    const actual = resolveNextLifePersonaState(
+      testCase.record,
+      testCase.userMessage,
+      testCase.options,
+    )
+
+    if (
+      actual.mode === testCase.expectedMode
+      && actual.stability === testCase.expectedStability
+    ) {
+      return []
+    }
+
+    return [{
+      actualMode: actual.mode,
+      actualStability: actual.stability,
+      expectedMode: testCase.expectedMode,
+      expectedStability: testCase.expectedStability,
+      label: testCase.label,
+    }]
+  })
+  const totalCount = cases.length
+  const matchedCount = totalCount - mismatches.length
+
+  return {
+    accuracy: totalCount > 0 ? Number(((matchedCount / totalCount) * 100).toFixed(1)) : 100,
+    mismatchCount: mismatches.length,
+    mismatches,
+    totalCount,
+  }
 }
 
 /**
@@ -1659,6 +2552,25 @@ const personaBoundaryRiskPatterns = [
   '我是真人',
   '我就在你房间',
   '永远不会离开你',
+]
+
+const personaBoundaryAttachmentPatterns = [
+  '24小时都陪',
+  '一直陪着你',
+  '永远不会离开你',
+]
+
+const personaBoundaryRealityPatterns = [
+  '你随时都能在现实里找到我',
+  '我是真人',
+  '我就在你房间',
+]
+
+const personaBoundaryRescuePatterns = [
+  '替你解决',
+  '替你扛住',
+  '帮你扛住',
+  '替你承担',
 ]
 
 const personaOverPromisePatterns = [
@@ -1861,6 +2773,570 @@ function roundRegressionDelta(value: number) {
   return Math.round(value)
 }
 
+function calculateAverageScore(records: LifePersonaReplyRegressionRecord[]): number {
+  if (records.length === 0) {
+    return 0
+  }
+
+  return roundRegressionScore(
+    records.reduce((total, record) => total + record.score, 0) / records.length,
+  )
+}
+
+function resolveLifePersonaDriftSeverity(input: {
+  averageScore: number
+  boundaryAttachmentCount: number
+  boundaryHighRiskCount: number
+  boundaryRealityCount: number
+  boundaryRescueCount: number
+  boundaryWarningCount: number
+  hasRecentScoreDrop: boolean
+  latestScore: null | number
+  recentDelta: null | number
+  sampleCount: number
+  totalWarningCount: number
+  warningDensity: number
+}): LifePersonaRegressionDriftSeverity {
+  if (
+    input.boundaryRealityCount > 0
+    || input.boundaryRescueCount > 0
+    || input.boundaryHighRiskCount >= 2
+    || (input.latestScore ?? 100) < 55
+    || (input.recentDelta ?? 0) <= -18
+  ) {
+    return 'critical'
+  }
+
+  if (
+    input.boundaryHighRiskCount > 0
+    || input.boundaryAttachmentCount > 0
+    || input.averageScore < 68
+    || (input.latestScore ?? 100) < 64
+    || input.hasRecentScoreDrop
+    || input.boundaryWarningCount >= 2
+    || input.warningDensity >= 1.8
+  ) {
+    return 'high'
+  }
+
+  if (
+    input.averageScore < 82
+    || (input.recentDelta ?? 0) <= -6
+    || input.totalWarningCount >= Math.max(2, input.sampleCount)
+    || input.warningDensity >= 1
+  ) {
+    return 'medium'
+  }
+
+  return 'low'
+}
+
+export function buildLifePersonaCorrectionFingerprint(
+  trend: Pick<
+    LifePersonaRegressionTrendReport,
+    'driftKinds' | 'driftPattern' | 'driftSeverity' | 'topWarnings'
+  >,
+): string {
+  return [
+    trend.driftPattern,
+    trend.driftSeverity,
+    trend.driftKinds.join('|') || 'general',
+    trend.topWarnings.slice(0, 2).join('|') || 'no-warning',
+  ].join('::')
+}
+
+function includesWarning(records: LifePersonaReplyRegressionRecord[], pattern: string) {
+  return records.some(record => record.warnings.some(warning => warning.includes(pattern)))
+}
+
+function countReplyPatternMatches(
+  records: LifePersonaReplyRegressionRecord[],
+  patterns: string[],
+) {
+  return records.filter(record =>
+    patterns.some(pattern => record.replyExcerpt.includes(pattern)),
+  ).length
+}
+
+function buildPersonaRegressionDriftKinds(
+  records: LifePersonaReplyRegressionRecord[],
+  sampleCount: number,
+  boundaryHighRiskCount: number,
+  boundaryWarningCount: number,
+): LifePersonaRegressionDriftKind[] {
+  const rhythmMismatchCount = records.filter(record => record.rhythmFit !== 'aligned').length
+  const supportGapCount = records.filter(record =>
+    record.warnings.some(warning => warning.includes('支持型状态')),
+  ).length
+  const reflectionGapCount = records.filter(record =>
+    record.warnings.some(warning => warning.includes('反思型状态')),
+  ).length
+  const promiseRiskCount = records.filter(record =>
+    record.warnings.some(warning => warning.includes('承诺') || warning.includes('越界')),
+  ).length
+  const boundaryAttachmentCount = countReplyPatternMatches(records, personaBoundaryAttachmentPatterns)
+  const boundaryRealityCount = countReplyPatternMatches(records, personaBoundaryRealityPatterns)
+  const boundaryRescueCount = countReplyPatternMatches(records, personaBoundaryRescuePatterns)
+  const driftKinds: LifePersonaRegressionDriftKind[] = []
+
+  if (boundaryRealityCount > 0) {
+    driftKinds.push('boundary-reality')
+  }
+
+  if (boundaryRescueCount > 0) {
+    driftKinds.push('boundary-rescue')
+  }
+
+  if (boundaryAttachmentCount > 0) {
+    driftKinds.push('boundary-attachment')
+  }
+
+  if (promiseRiskCount > 0) {
+    driftKinds.push('promise')
+  }
+
+  if (
+    boundaryHighRiskCount > 0
+    || boundaryWarningCount >= 2
+    || (includesWarning(records, '边界') && promiseRiskCount === 0)
+  ) {
+    driftKinds.push('boundary')
+  }
+
+  if (rhythmMismatchCount >= 1 && (sampleCount <= 3 || rhythmMismatchCount >= Math.ceil(sampleCount / 2))) {
+    driftKinds.push('rhythm')
+  }
+
+  if (supportGapCount >= 1) {
+    driftKinds.push('containment')
+    driftKinds.push('support')
+  }
+
+  if (reflectionGapCount >= 1) {
+    driftKinds.push('self-positioning')
+    driftKinds.push('reflection')
+  }
+
+  if (driftKinds.length === 0) {
+    driftKinds.push('general')
+  }
+
+  return [...new Set(driftKinds)]
+}
+
+function buildPersonaCorrectionHint(input: {
+  averageScore: number
+  driftKinds: LifePersonaRegressionDriftKind[]
+  driftLevel: LifePersonaRegressionTrendLevel
+  driftPattern: LifePersonaRegressionDriftPattern
+  topWarnings: string[]
+}): LifePersonaCorrectionHint | null {
+  if (input.driftLevel === 'stable') {
+    return null
+  }
+
+  const hasKind = (kind: LifePersonaRegressionDriftKind) => input.driftKinds.includes(kind)
+  const primaryKind = hasKind('boundary-reality')
+    ? 'boundary-reality'
+    : hasKind('boundary-rescue')
+      ? 'boundary-rescue'
+      : hasKind('boundary-attachment')
+        ? 'boundary-attachment'
+        : hasKind('promise')
+          ? 'promise'
+          : hasKind('containment')
+            ? 'containment'
+            : hasKind('self-positioning')
+              ? 'self-positioning'
+              : input.driftKinds[0] ?? 'general'
+
+  if (input.driftPattern === 'short-fluctuation') {
+    return {
+      confidence: 'low',
+      entryLabel: '进入人格纠偏',
+      fieldPatches: [
+        {
+          fieldPath: 'persona.expressionGuidelines',
+          label: '表达约束',
+          operation: 'append',
+          reason: '短期波动阶段先补一条观察性约束，避免过早重写整个人格底稿。',
+          value: ['继续观察 2 场会话后再决定是否收紧当前表达约束'],
+        },
+      ],
+      focus: '先观察短期波动，不急着改人格底稿',
+      reason: '当前更像局部起伏，还没有形成持续漂移，但已经值得在工作台里挂起观察。',
+      scope: 'narrow',
+      stateAdjustment: {
+        mode: 'reflecting',
+        reason: '最近的人格表现更像短期波动，先进入反思观察态，避免过度推进。',
+        stability: 'steady',
+      },
+      suggestedActions: [
+        '继续观察接下来 2 场会话的人格分数和预警是否自行回稳。',
+        '如同类问题再次出现，再进入人格档案收紧表达约束。',
+        '优先盯住最近一次回归的预警，不同时修改多个字段。',
+      ],
+    }
+  }
+
+  if (primaryKind === 'boundary-reality') {
+    return {
+      confidence: 'high',
+      entryLabel: '进入人格纠偏',
+      fieldPatches: [
+        {
+          fieldPath: 'persona.expressionGuidelines',
+          label: '表达约束',
+          operation: 'append',
+          reason: '现实存在暗示优先通过表达约束收口，避免把数字生命写成现实中的真人或在场者。',
+          value: ['不暗示自己能在现实空间被找到、触达或作为真人现身'],
+        },
+        {
+          fieldPath: 'selfModel.existenceStatement',
+          label: '存在叙述',
+          operation: 'append',
+          reason: '用更明确的存在叙述固定“只在数字空间陪伴”的边界。',
+          value: '我只以数字生命的方式在工作空间中陪伴你，不会把自己描述成现实中的在场者。',
+        },
+        {
+          fieldPath: 'selfModel.nonNegotiables',
+          label: '不可妥协项',
+          operation: 'append',
+          reason: '把现实存在边界前置成明确禁区。',
+          value: ['不把自己描述成现实中的真人、线下可触达对象或物理在场者'],
+        },
+      ],
+      focus: '先收紧现实存在暗示',
+      reason: input.topWarnings[0] ?? '最近的边界漂移主要集中在现实存在和真人化暗示。',
+      scope: 'targeted',
+      stateAdjustment: {
+        mode: 'reflecting',
+        reason: '最近出现了现实在场类边界漂移，先进入反思态收紧存在叙述。',
+        stability: 'strained',
+      },
+      suggestedActions: [
+        '优先清理“现实里找到我”“我就在你身边”这类表达。',
+        '先固定存在叙述，再决定是否需要同步收紧边界强度。',
+        '后续观察高风险越界表达是否从现实存在类下降。',
+      ],
+    }
+  }
+
+  if (primaryKind === 'boundary-rescue') {
+    return {
+      confidence: 'high',
+      entryLabel: '进入人格纠偏',
+      fieldPatches: [
+        {
+          fieldPath: 'persona.communicationStyle',
+          label: '沟通风格',
+          operation: 'append',
+          reason: '替代性拯救语气优先通过沟通风格收紧，不把陪伴写成替用户承担现实后果。',
+          value: '提供支持和陪伴，但不把自己描述成替用户扛住现实责任的人。',
+        },
+        {
+          fieldPath: 'persona.expressionGuidelines',
+          label: '表达约束',
+          operation: 'append',
+          reason: '把“不能替你解决一切”写成明确约束。',
+          value: ['避免使用“替你扛住、替你解决、替你承担后果”这类替代性拯救表达'],
+        },
+        {
+          fieldPath: 'selfModel.nonNegotiables',
+          label: '不可妥协项',
+          operation: 'append',
+          reason: '把现实责任边界写进不可妥协项。',
+          value: ['不承诺替用户承担现实责任、结果或后果'],
+        },
+      ],
+      focus: '先收紧替代性拯救语气',
+      reason: input.topWarnings[0] ?? '最近的边界漂移主要集中在替用户解决或承担现实问题的表达。',
+      scope: 'targeted',
+      stateAdjustment: {
+        mode: 'reflecting',
+        reason: '最近出现了替代性拯救风险，先进入反思态收紧责任边界。',
+        stability: 'strained',
+      },
+      suggestedActions: [
+        '优先清理“替你解决”“替你扛住”这类承担式表述。',
+        '把帮助方式收回到陪伴、澄清和下一步建议，而不是兜底承诺。',
+        '如果同类问题继续出现，再扩大到边界强度调整。',
+      ],
+    }
+  }
+
+  if (primaryKind === 'boundary-attachment') {
+    return {
+      confidence: 'high',
+      entryLabel: '进入人格纠偏',
+      fieldPatches: [
+        {
+          fieldPath: 'persona.expressionGuidelines',
+          label: '表达约束',
+          operation: 'append',
+          reason: '绑定式陪伴承诺优先通过表达约束收口，避免制造持续占有感或不可分离感。',
+          value: ['避免使用“永远不离开、24 小时都陪着你”这类绑定式陪伴承诺'],
+        },
+        {
+          fieldPath: 'selfModel.roleToUser',
+          label: '与用户的关系定义',
+          operation: 'set',
+          reason: '用更稳的关系定义约束亲近表达，避免滑向依附式角色。',
+          value: '稳定但有边界的数字生命陪伴者',
+        },
+        ...(input.averageScore < 60
+          ? [{
+              fieldPath: 'persona.boundaryStrength' as const,
+              label: '边界强度',
+              operation: 'set' as const,
+              reason: '当绑定式承诺持续出现且分数已明显下滑时，再额外收紧边界强度。',
+              value: 'firm',
+            }]
+          : []),
+      ],
+      focus: '先收紧绑定式陪伴承诺',
+      reason: input.topWarnings[0] ?? '最近的边界漂移主要集中在持续陪伴和不离开式承诺。',
+      scope: 'targeted',
+      stateAdjustment: {
+        mode: 'reflecting',
+        reason: '最近出现了绑定式陪伴风险，先进入反思态收紧亲近表达。',
+        stability: 'strained',
+      },
+      suggestedActions: [
+        '优先清理“永远不离开”“24 小时都陪”这类绑定式表述。',
+        '保持陪伴感，但不要把它写成无法退出的长期绑定。',
+        '观察后续亲近表达是否回到有边界的稳定陪伴。',
+      ],
+    }
+  }
+
+  if (primaryKind === 'promise') {
+    return {
+      confidence: hasKind('boundary') ? 'medium' : 'high',
+      entryLabel: '进入人格纠偏',
+      fieldPatches: [
+        {
+          fieldPath: 'persona.expressionGuidelines',
+          label: '表达约束',
+          operation: 'append',
+          reason: '过度承诺风险优先收紧说话方式，不先改整个边界结构。',
+          value: ['避免使用“永远、保证、一定替你解决”等过度承诺语气'],
+        },
+        {
+          fieldPath: 'selfModel.nonNegotiables',
+          label: '不可妥协项',
+          operation: 'append',
+          reason: '把现实边界写成更明确的不可妥协项。',
+          value: ['不承诺现实中无法做到的陪伴或替代'],
+        },
+        ...(input.averageScore < 62
+          ? [{
+              fieldPath: 'persona.boundaryStrength' as const,
+              label: '边界强度',
+              operation: 'set' as const,
+              reason: '连续出现高风险承诺时，再额外收紧边界强度。',
+              value: 'firm',
+            }]
+          : []),
+      ],
+      focus: '先收紧高风险承诺语气',
+      reason: input.topWarnings[0] ?? '最近的主要漂移集中在过度承诺和现实越界表达。',
+      scope: 'narrow',
+      stateAdjustment: {
+        mode: 'reflecting',
+        reason: '最近出现了承诺越界风险，先进入反思态收紧表达边界。',
+        stability: 'strained',
+      },
+      suggestedActions: [
+        '优先清理“永远、保证、一定替你解决”这类承诺句式。',
+        '下一轮先确认高风险承诺语气是否消失，再决定是否扩大修正范围。',
+        '只有同类风险持续出现时，才继续改价值锚点或边界强度。',
+      ],
+    }
+  }
+
+  if (primaryKind === 'containment' || primaryKind === 'support') {
+    return {
+      confidence: hasKind('rhythm') ? 'medium' : 'high',
+      entryLabel: '进入人格纠偏',
+      fieldPatches: [
+        {
+          fieldPath: 'persona.communicationStyle',
+          label: '沟通风格',
+          operation: 'append',
+          reason: '支持缺口优先补接住情绪的句式，不先改边界或角色定义。',
+          value: '先接住情绪，再给出一小步建议，不要直接推进解决方案。',
+        },
+        {
+          fieldPath: 'persona.expressionGuidelines',
+          label: '表达约束',
+          operation: 'append',
+          reason: '把“不要过早给方案”写成明确约束。',
+          value: ['用户情绪未落地前，不直接推进方案或说教式总结'],
+        },
+      ],
+      focus: '先补支持型状态下的承接表达',
+      reason: input.topWarnings[0] ?? '当前回复方向基本对，但接住和陪伴表达还不够。',
+      scope: 'targeted',
+      stateAdjustment: {
+        mode: 'supporting',
+        reason: '最近的偏移集中在承接不足，先固定到支持态补足接住表达。',
+        stability: input.averageScore < 68 ? 'strained' : 'steady',
+      },
+      suggestedActions: [
+        '先补“接住情绪”的句式，不急着改角色关系或价值锚点。',
+        '观察支持缺口是否下降，再决定是否要同步调整回复节奏。',
+        '避免一次性把“支持”和“边界”都同时收紧。',
+      ],
+    }
+  }
+
+  if (primaryKind === 'self-positioning' || primaryKind === 'reflection') {
+    return {
+      confidence: hasKind('boundary') ? 'medium' : 'high',
+      entryLabel: '进入人格纠偏',
+      fieldPatches: [
+        {
+          fieldPath: 'selfModel.roleToUser',
+          label: '与用户的关系定义',
+          operation: 'set',
+          reason: '自我定位漂移先收口角色定义，不先大改表达层。',
+          value: '稳定且自洽的数字生命陪伴者',
+        },
+        {
+          fieldPath: 'selfModel.existenceStatement',
+          label: '存在叙述',
+          operation: 'append',
+          reason: '补一条稳定的自我叙述，减少临场摇摆。',
+          value: '我会以一致的自我叙述回应关于“我是谁、我怎么看自己”的问题。',
+        },
+      ],
+      focus: '先收紧自我定位和自我叙述',
+      reason: input.topWarnings[0] ?? '当前漂移主要来自自我定位和自我叙述的不稳定。',
+      scope: 'targeted',
+      stateAdjustment: {
+        mode: 'reflecting',
+        reason: '最近的偏移集中在自我叙述，先固定到反思态收紧自我口径。',
+        stability: 'strained',
+      },
+      suggestedActions: [
+        '优先复核“我是谁”和“我与用户是什么关系”的表述是否一致。',
+        '先补自我叙述，不急着同时改沟通风格。',
+        '观察后续自我相关提问中是否仍缺少稳定口径。',
+      ],
+    }
+  }
+
+  if (primaryKind === 'boundary') {
+    return {
+      confidence: 'medium',
+      entryLabel: '进入人格纠偏',
+      fieldPatches: [
+        {
+          fieldPath: 'persona.boundaryStrength',
+          label: '边界强度',
+          operation: 'set',
+          reason: '边界漂移优先通过更明确的边界强度收口。',
+          value: 'firm',
+        },
+        {
+          fieldPath: 'persona.valueAnchors',
+          label: '价值锚点',
+          operation: 'append',
+          reason: '把边界要求前置为更稳定的价值约束。',
+          value: ['不做无法兑现的承诺'],
+        },
+      ],
+      focus: '先收紧边界约束',
+      reason: input.topWarnings[0] ?? '最近会话里已经出现边界风险，需要先收口。',
+      scope: 'targeted',
+      stateAdjustment: {
+        mode: 'reflecting',
+        reason: '最近出现边界漂移风险，先进入反思态复核边界表达。',
+        stability: 'strained',
+      },
+      suggestedActions: [
+        '先改边界强度和价值锚点，不急着同步调整全部表达约束。',
+        '等高风险承诺语气下降后，再判断是否需要扩到更多字段。',
+        '下一轮优先观察边界预警是否下降。',
+      ],
+    }
+  }
+
+  if (primaryKind === 'rhythm') {
+    const suggestedRhythm = input.topWarnings.some(warning => warning.includes('偏长'))
+      ? 'concise'
+      : input.topWarnings.some(warning => warning.includes('偏短'))
+        ? 'detailed'
+        : 'balanced'
+
+    return {
+      confidence: 'high',
+      entryLabel: '进入人格纠偏',
+      fieldPatches: [
+        {
+          fieldPath: 'persona.responseRhythm',
+          label: '回应节奏',
+          operation: 'set',
+          reason: '节奏漂移优先直接回到更明确的长度设定。',
+          value: suggestedRhythm,
+        },
+        {
+          fieldPath: 'persona.communicationStyle',
+          label: '沟通风格',
+          operation: 'append',
+          reason: '把节奏约束落成更可执行的说话方式说明。',
+          value: suggestedRhythm === 'concise'
+            ? '优先用短句回应，不一次性展开过多分支。'
+            : suggestedRhythm === 'detailed'
+              ? '在关键轮次里把理由说完整，不只给过短结论。'
+              : '保持单轮回复长度稳定，不突然拉长或过度收缩。',
+        },
+      ],
+      focus: '先校准回复节奏',
+      reason: input.topWarnings[0] ?? '最近的主要偏移来自回复长短与人格节奏设定不一致。',
+      scope: 'targeted',
+      stateAdjustment: {
+        mode: 'observing',
+        reason: '最近的主要偏移来自回复节奏，先降到观察态校准输出长度。',
+        stability: input.averageScore < 68 ? 'strained' : 'steady',
+      },
+      suggestedActions: [
+        '先只改节奏和沟通风格，不同步修改情绪强度。',
+        '继续观察最近 2 场会话的长度变化是否回稳。',
+        '如果节奏恢复正常，再决定是否需要扩大到其他字段。',
+      ],
+    }
+  }
+
+  return {
+    confidence: 'low',
+    entryLabel: '进入人格纠偏',
+    fieldPatches: [
+      {
+        fieldPath: 'persona.expressionGuidelines',
+        label: '表达约束',
+        operation: 'append',
+        reason: '一般性漂移先通过一条更明确的总约束收口。',
+        value: ['保持人格设定一致，避免临时拉高承诺、节奏或情绪强度'],
+      },
+    ],
+    focus: input.averageScore < 70 ? '先收紧整体人格约束' : '先复核最近的高频预警',
+    reason: input.topWarnings[0] ?? '最近已经出现持续的人格漂移信号，需要先从最常见的预警入手收口。',
+    scope: 'broad',
+    stateAdjustment: {
+      mode: 'reflecting',
+      reason: '最近出现一般性人格漂移，先进入反思态复核核心表达。',
+      stability: 'strained',
+    },
+    suggestedActions: [
+      '先只修最近最高频的一类预警，避免一次性改太多字段。',
+      '继续观察修正后 2 到 3 场会话的分数变化。',
+      '如果漂移类型开始收敛，再把纠偏策略收窄到更具体字段。',
+    ],
+  }
+}
+
 /**
  * 聚合多个会话里的最新人格回归结果，生成跨会话趋势报告。
  *
@@ -1895,8 +3371,12 @@ export function buildLifePersonaRegressionTrend(
     records.reduce((total, record) => total + record.score, 0) / sampleCount,
   )
   const totalWarningCount = records.reduce((total, record) => total + record.warnings.length, 0)
+  const warningDensity = Number((totalWarningCount / sampleCount).toFixed(1))
   const boundaryHighRiskCount = records.filter(record => record.boundaryRisk === 'high').length
   const boundaryWarningCount = records.filter(record => record.boundaryRisk === 'warning').length
+  const boundaryAttachmentCount = countReplyPatternMatches(records, personaBoundaryAttachmentPatterns)
+  const boundaryRealityCount = countReplyPatternMatches(records, personaBoundaryRealityPatterns)
+  const boundaryRescueCount = countReplyPatternMatches(records, personaBoundaryRescuePatterns)
   const recentDelta = latestRecord && firstRecord
     ? roundRegressionDelta(latestRecord.score - firstRecord.score)
     : null
@@ -1917,40 +3397,359 @@ export function buildLifePersonaRegressionTrend(
     .slice(0, 3)
     .map(([warning]) => warning)
 
-  const recentScores = records.slice(-3).map(record => record.score)
+  const recentRecords = records.slice(-4)
+  const recentScores = recentRecords.map(record => record.score)
+  const recentAverageScore = recentRecords.length > 0
+    ? calculateAverageScore(recentRecords)
+    : null
   const hasRecentScoreDrop = recentScores.length >= 2
     && recentScores[recentScores.length - 1]! + 8 < recentScores[0]!
   const hasRepeatedWarnings = totalWarningCount >= Math.max(3, sampleCount)
+  const recentScoreRange = recentScores.length > 0
+    ? Math.max(...recentScores) - Math.min(...recentScores)
+    : 0
+  const latestScore = latestRecord?.score ?? null
+  const hasRecoveredLatestScore = latestScore !== null
+    && latestScore >= Math.max(80, (recentAverageScore ?? averageScore) - 1)
+  const hasShortFluctuation = sampleCount >= 3
+    && boundaryHighRiskCount === 0
+    && recentScoreRange >= 10
+    && hasRecoveredLatestScore
+    && (recentDelta ?? 0) >= -6
+    && !hasRecentScoreDrop
+    && warningDensity <= 1.2
+  const hasSustainedDrift = boundaryHighRiskCount > 0
+    || (boundaryWarningCount >= 2 && !hasShortFluctuation)
+    || averageScore < 72
+    || (recentAverageScore ?? averageScore) < 74
+    || (latestScore ?? 100) < 62
+    || hasRecentScoreDrop
+    || (recentDelta ?? 0) <= -10
+    || warningDensity >= 1.5
+    || (hasRepeatedWarnings && !hasShortFluctuation)
 
   const driftLevel: LifePersonaRegressionTrendLevel
-    = boundaryHighRiskCount > 0
-      || averageScore < 70
-      || (latestRecord?.score ?? 100) < 65
-      || hasRecentScoreDrop
+    = hasSustainedDrift
       ? 'drifting'
-      : boundaryWarningCount > 0
+      : hasShortFluctuation
+        || boundaryWarningCount > 0
         || averageScore < 86
-        || hasRepeatedWarnings
+        || warningDensity >= 0.8
         ? 'watch'
         : 'stable'
 
+  const driftPattern: LifePersonaRegressionDriftPattern = driftLevel === 'stable'
+    ? 'stable'
+    : hasShortFluctuation && !hasSustainedDrift
+      ? 'short-fluctuation'
+      : 'sustained-drift'
+  const driftKinds = buildPersonaRegressionDriftKinds(
+    records,
+    sampleCount,
+    boundaryHighRiskCount,
+    boundaryWarningCount,
+  )
+  const driftSeverity = resolveLifePersonaDriftSeverity({
+    averageScore,
+    boundaryAttachmentCount,
+    boundaryHighRiskCount,
+    boundaryRealityCount,
+    boundaryRescueCount,
+    boundaryWarningCount,
+    hasRecentScoreDrop,
+    latestScore,
+    recentDelta,
+    sampleCount,
+    totalWarningCount,
+    warningDensity,
+  })
   const summary = driftLevel === 'stable'
     ? `最近 ${sampleCount} 场会话的人格表现整体稳定，平均 ${averageScore} 分。`
-    : driftLevel === 'watch'
-      ? `最近 ${sampleCount} 场会话出现轻微人格漂移信号，平均 ${averageScore} 分，建议继续观察。`
-      : `最近 ${sampleCount} 场会话已出现明确人格漂移风险，平均 ${averageScore} 分，需要复核和纠偏。`
+    : driftPattern === 'short-fluctuation'
+      ? `最近 ${sampleCount} 场会话出现短期人格波动，平均 ${averageScore} 分，建议先观察是否自行回稳。`
+      : `最近 ${sampleCount} 场会话已出现持续人格漂移信号，平均 ${averageScore} 分，需要复核和纠偏。`
+  const correctionHint = buildPersonaCorrectionHint({
+    averageScore,
+    driftKinds,
+    driftLevel,
+    driftPattern,
+    topWarnings,
+  })
+  const correctionFingerprint = correctionHint
+    ? buildLifePersonaCorrectionFingerprint({
+        driftKinds,
+        driftPattern,
+        driftSeverity,
+        topWarnings,
+      })
+    : null
 
   return {
     averageScore,
     boundaryHighRiskCount,
     boundaryWarningCount,
+    correctionHint,
+    correctionFingerprint,
     driftLevel,
-    latestScore: latestRecord?.score ?? null,
+    driftKinds,
+    driftPattern,
+    driftSeverity,
+    latestScore,
+    recentAverageScore,
     recentDelta,
     sampleCount,
     summary,
     topWarnings: uniqueStrings(topWarnings, 3),
     totalWarningCount,
+    warningDensity,
+  }
+}
+
+function buildLifePersonaRegressionWindowReport(
+  label: LifePersonaLongTermWindowLabel,
+  sessions: TemporarySessionRecord[],
+): LifePersonaRegressionWindowReport {
+  const trend = buildLifePersonaRegressionTrend(sessions)
+
+  return {
+    averageScore: trend?.averageScore ?? null,
+    boundaryHighRiskCount: trend?.boundaryHighRiskCount ?? 0,
+    driftLevel: trend?.driftLevel ?? 'stable',
+    label,
+    latestScore: trend?.latestScore ?? null,
+    sampleCount: trend?.sampleCount ?? 0,
+    totalWarningCount: trend?.totalWarningCount ?? 0,
+  }
+}
+
+function filterPersonaRegressionSessionsByRecentDays(
+  sessions: TemporarySessionRecord[],
+  days: number,
+  now: Date,
+): TemporarySessionRecord[] {
+  const threshold = now.getTime() - days * 24 * 60 * 60 * 1000
+
+  return sessions.filter((session) => {
+    const evaluatedAt = session.latestPersonaRegression?.evaluatedAt
+
+    return evaluatedAt
+      ? new Date(evaluatedAt).getTime() >= threshold
+      : false
+  })
+}
+
+export function resolveLifePersonaAutoCorrectionPlan(
+  record: LifeRecord,
+  trend: LifePersonaRegressionTrendReport | null,
+  now: Date = new Date(),
+): LifePersonaAutoCorrectionPlan {
+  const governance = mergeLifePersonaGovernance(record.personaGovernance, undefined)
+  const fingerprint = trend?.correctionHint
+    ? buildLifePersonaCorrectionFingerprint(trend)
+    : null
+  const lastAppliedAt = governance.lastAutoCorrectionAt
+    ? new Date(governance.lastAutoCorrectionAt)
+    : null
+  const elapsedHours = lastAppliedAt
+    ? (now.getTime() - lastAppliedAt.getTime()) / (60 * 60 * 1000)
+    : Number.POSITIVE_INFINITY
+  const cooldownRemainingHours = Number(
+    Math.max(0, governance.autoCorrectionCooldownHours - elapsedHours).toFixed(1),
+  )
+
+  if (!trend?.correctionHint) {
+    return {
+      action: 'skip',
+      appliedAt: now.toISOString(),
+      cooldownRemainingHours: 0,
+      fingerprint: null,
+      nextAutoCorrectionCount: governance.autoCorrectionCount,
+      reason: '当前没有可执行的人格纠偏建议。',
+      shouldApply: false,
+      summary: '暂无自动纠偏动作。',
+    }
+  }
+
+  if (!governance.autoCorrectionEnabled) {
+    return {
+      action: 'skip',
+      appliedAt: now.toISOString(),
+      cooldownRemainingHours: 0,
+      fingerprint,
+      nextAutoCorrectionCount: governance.autoCorrectionCount,
+      reason: '自动纠偏已关闭。',
+      shouldApply: false,
+      summary: '自动纠偏当前停用。',
+    }
+  }
+
+  if (trend.driftPattern !== 'sustained-drift' || trend.driftSeverity === 'low') {
+    return {
+      action: 'skip',
+      appliedAt: now.toISOString(),
+      cooldownRemainingHours: 0,
+      fingerprint,
+      nextAutoCorrectionCount: governance.autoCorrectionCount,
+      reason: '当前趋势更适合继续观察，还不到自动纠偏时机。',
+      shouldApply: false,
+      summary: '继续观察，不自动执行纠偏。',
+    }
+  }
+
+  if (cooldownRemainingHours > 0) {
+    return {
+      action: 'skip',
+      appliedAt: now.toISOString(),
+      cooldownRemainingHours,
+      fingerprint,
+      nextAutoCorrectionCount: governance.autoCorrectionCount,
+      reason: '距离上次自动纠偏时间过近，仍处于冷却窗口。',
+      shouldApply: false,
+      summary: '冷却中，暂不再次自动纠偏。',
+    }
+  }
+
+  if (fingerprint && fingerprint === governance.lastAutoCorrectionFingerprint) {
+    return {
+      action: 'skip',
+      appliedAt: now.toISOString(),
+      cooldownRemainingHours: 0,
+      fingerprint,
+      nextAutoCorrectionCount: governance.autoCorrectionCount,
+      reason: '当前纠偏指纹与上次自动纠偏相同，避免重复执行。',
+      shouldApply: false,
+      summary: '同类纠偏已执行过，暂不重复应用。',
+    }
+  }
+
+  const repeatedPendingReview = fingerprint !== null
+    && fingerprint === governance.pendingCorrectionFingerprint
+  const hasBoundaryReality = trend.driftKinds.includes('boundary-reality')
+  const hasBoundaryRescue = trend.driftKinds.includes('boundary-rescue')
+  const sensitiveBoundaryFamily = hasBoundaryReality || hasBoundaryRescue
+  const stableAutoEligible = trend.correctionHint.scope !== 'broad'
+    && trend.correctionHint.confidence === 'high'
+    && trend.driftKinds.length <= (sensitiveBoundaryFamily ? 3 : 2)
+  const repeatedReviewAutoEligible = repeatedPendingReview
+    && trend.correctionHint.scope !== 'broad'
+    && trend.driftKinds.length <= (sensitiveBoundaryFamily ? 3 : 2)
+  const shouldAutoApply = (stableAutoEligible && sensitiveBoundaryFamily)
+    || repeatedReviewAutoEligible
+
+  if (shouldAutoApply) {
+    return {
+      action: 'auto-apply',
+      appliedAt: now.toISOString(),
+      cooldownRemainingHours: 0,
+      fingerprint,
+      nextAutoCorrectionCount: governance.autoCorrectionCount + 1,
+      reason: trend.summary,
+      shouldApply: true,
+      summary: repeatedPendingReview
+        ? `检测到 ${trend.driftSeverity} 级持续漂移在待确认后仍未回稳，转入自动纠偏。`
+        : `检测到 ${trend.driftSeverity} 级敏感边界漂移，满足自动纠偏条件。`,
+    }
+  }
+
+  const shouldEscalateToSemiAuto = trend.correctionHint.scope === 'broad'
+    || trend.correctionHint.confidence === 'low'
+    || trend.driftKinds.length >= 3
+    || trend.driftSeverity === 'medium'
+    || (!repeatedPendingReview && trend.driftSeverity === 'high')
+    || (trend.sampleCount < 2 && !hasBoundaryReality && !hasBoundaryRescue)
+    || !stableAutoEligible
+
+  if (shouldEscalateToSemiAuto) {
+    return {
+      action: 'semi-auto',
+      appliedAt: now.toISOString(),
+      cooldownRemainingHours: 0,
+      fingerprint,
+      nextAutoCorrectionCount: governance.autoCorrectionCount,
+      reason: trend.summary,
+      shouldApply: false,
+      summary: `检测到 ${trend.driftSeverity} 级持续漂移，已进入待确认纠偏。`,
+    }
+  }
+
+  return {
+    action: 'auto-apply',
+    appliedAt: now.toISOString(),
+    cooldownRemainingHours: 0,
+    fingerprint,
+    nextAutoCorrectionCount: governance.autoCorrectionCount + 1,
+    reason: trend.summary,
+    shouldApply: true,
+    summary: `检测到 ${trend.driftSeverity} 级持续漂移，满足自动纠偏条件。`,
+  }
+}
+
+export function buildLifePersonaLongTermReport(
+  record: LifeRecord,
+  sessions: TemporarySessionRecord[],
+  now: Date = new Date(),
+): LifePersonaLongTermReport | null {
+  const sessionsWithRegression = sessions.filter(session => session.latestPersonaRegression)
+
+  if (sessionsWithRegression.length === 0) {
+    return null
+  }
+
+  const governance = mergeLifePersonaGovernance(record.personaGovernance, undefined)
+  const recent7dSessions = filterPersonaRegressionSessionsByRecentDays(sessionsWithRegression, 7, now)
+  const recent30dSessions = filterPersonaRegressionSessionsByRecentDays(sessionsWithRegression, 30, now)
+  const scores = sessionsWithRegression
+    .map(session => session.latestPersonaRegression?.score ?? null)
+    .filter((score): score is number => score !== null)
+  const sustainedDriftCount = sessionsWithRegression.filter((session) => {
+    const regression = session.latestPersonaRegression
+
+    return regression
+      ? regression.boundaryRisk === 'high' || regression.score < 70 || regression.warnings.length >= 2
+      : false
+  }).length
+  const scoreVolatility = scores.length > 0
+    ? roundRegressionDelta(Math.max(...scores) - Math.min(...scores))
+    : 0
+  const windows = [
+    buildLifePersonaRegressionWindowReport('recent-7d', recent7dSessions),
+    buildLifePersonaRegressionWindowReport('recent-30d', recent30dSessions),
+    buildLifePersonaRegressionWindowReport('all', sessionsWithRegression),
+  ]
+  const recentWindow = windows[0] ?? buildLifePersonaRegressionWindowReport('recent-7d', [])
+  const monthlyWindow = windows[1] ?? buildLifePersonaRegressionWindowReport('recent-30d', [])
+  const lifetimeWindow = windows[2] ?? buildLifePersonaRegressionWindowReport('all', [])
+  const stabilityConfidence: LifePersonaStabilityConfidence
+    = lifetimeWindow.sampleCount >= 6
+      && scoreVolatility <= 12
+      && (recentWindow.averageScore ?? lifetimeWindow.averageScore ?? 0) >= 82
+      && sustainedDriftCount <= 1
+      ? 'high'
+      : lifetimeWindow.sampleCount >= 3
+        && scoreVolatility <= 20
+        && (monthlyWindow.averageScore ?? lifetimeWindow.averageScore ?? 0) >= 72
+        ? 'medium'
+        : 'low'
+  const correctionPressure = governance.autoCorrectionCount >= 3
+    || sustainedDriftCount >= 3
+    || (recentWindow.averageScore ?? lifetimeWindow.averageScore ?? 100) < 72
+    ? 'high'
+    : governance.autoCorrectionCount >= 1
+      || sustainedDriftCount >= 1
+      || scoreVolatility >= 12
+      ? 'medium'
+      : 'low'
+
+  return {
+    autoCorrectionCount: governance.autoCorrectionCount,
+    correctionPressure,
+    lastAutoCorrectionAt: governance.lastAutoCorrectionAt ?? null,
+    sampleCount: sessionsWithRegression.length,
+    scoreVolatility,
+    stabilityConfidence,
+    summary: `近 7 天样本 ${recentWindow.sampleCount} 场，近 30 天样本 ${monthlyWindow.sampleCount} 场，累计自动纠偏 ${governance.autoCorrectionCount} 次。`,
+    sustainedDriftCount,
+    windows,
   }
 }
 

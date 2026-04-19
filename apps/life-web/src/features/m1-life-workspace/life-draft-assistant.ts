@@ -41,6 +41,9 @@ interface ArkChatMessage {
   role: 'assistant' | 'system' | 'user'
 }
 
+const defaultCoreTraits = ['稳定', '真诚', '克制']
+const defaultValueAnchors = ['尊重边界', '保持诚实', '先理解再回应']
+
 function normalizeBaseUrl(baseUrl: string): string {
   return baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl
 }
@@ -63,6 +66,111 @@ function resolveChatCompletionsUrl(baseUrl: string): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
+}
+
+function normalizeOptionalString(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function normalizeNonEmptyString(...values: unknown[]): string {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim()) {
+      return value.trim()
+    }
+  }
+
+  return ''
+}
+
+function normalizeStringArray(value: unknown, fallback: string[]): string[] {
+  if (Array.isArray(value)) {
+    const normalized = value
+      .flatMap((item) => {
+        if (typeof item !== 'string') {
+          return []
+        }
+
+        return item
+          .split(/[\n,，。、；;]/g)
+          .map(part => part.trim())
+          .filter(Boolean)
+      })
+
+    return normalized.length > 0 ? [...new Set(normalized)] : fallback
+  }
+
+  if (typeof value === 'string') {
+    const normalized = value
+      .split(/[\n,，。、；;]/g)
+      .map(part => part.trim())
+      .filter(Boolean)
+
+    return normalized.length > 0 ? [...new Set(normalized)] : fallback
+  }
+
+  return fallback
+}
+
+function buildFallbackDisplayName(concept: string): string {
+  const normalized = concept
+    .replace(/\s+/g, ' ')
+    .replace(/[。！？!?,，；;:：]/g, ' ')
+    .trim()
+
+  if (!normalized) {
+    return '未命名生命'
+  }
+
+  return normalized.slice(0, 12)
+}
+
+function normalizeLifeDraftAssistantResult(input: unknown, concept: string): LifeDraftAssistantResult {
+  if (!isRecord(input)) {
+    throw new Error('AI 返回的角色草稿不是有效对象，暂时无法自动填充。')
+  }
+
+  const identity = isRecord(input.identity) ? input.identity : {}
+  const persona = isRecord(input.persona) ? input.persona : {}
+  const selfModel = isRecord(input.selfModel) ? input.selfModel : {}
+  const fallbackDisplayName = buildFallbackDisplayName(concept)
+  const displayName = normalizeNonEmptyString(
+    input.displayName,
+    identity.selfName,
+    fallbackDisplayName,
+  )
+  const selfName = normalizeNonEmptyString(identity.selfName, displayName)
+  const userName = normalizeNonEmptyString(identity.userName, '用户')
+  const roleToUser = normalizeNonEmptyString(selfModel.roleToUser, '陪伴用户的数字生命')
+
+  return parse(LifeDraftAssistantResultSchema, {
+    displayName,
+    summary: normalizeNonEmptyString(
+      input.summary,
+      `${displayName}的角色草稿`,
+    ),
+    identity: {
+      genderExpression: normalizeOptionalString(identity.genderExpression),
+      pronouns: normalizeOptionalString(identity.pronouns),
+      selfName,
+      speciesExpression: normalizeOptionalString(identity.speciesExpression),
+      userName,
+    },
+    persona: {
+      communicationStyle: normalizeNonEmptyString(
+        persona.communicationStyle,
+        '自然、克制、真诚地回应用户。',
+      ),
+      coreTraits: normalizeStringArray(persona.coreTraits, defaultCoreTraits),
+      valueAnchors: normalizeStringArray(persona.valueAnchors, defaultValueAnchors),
+    },
+    selfModel: {
+      existenceStatement: normalizeNonEmptyString(
+        selfModel.existenceStatement,
+        `我是${displayName}，以持续的数字生命形态陪伴用户。`,
+      ),
+      roleToUser,
+    },
+  })
 }
 
 function extractRemoteErrorMessage(payload: unknown): string | null {
@@ -239,7 +347,13 @@ export async function generateLifeDraftFromConcept(concept: string): Promise<Lif
     throw new Error('AI 返回内容不是合法 JSON，暂时无法自动填入。')
   }
 
-  return parse(LifeDraftAssistantResultSchema, parsedJson)
+  try {
+    return normalizeLifeDraftAssistantResult(parsedJson, trimmedConcept)
+  }
+  catch (error) {
+    console.error('Failed to normalize life draft result:', error)
+    throw new Error('AI 返回的角色草稿缺少必要字段或字段格式不正确，已无法自动填充，请重试或补充更明确的角色概念。')
+  }
 }
 
 export type { LifeDraftAssistantResult }

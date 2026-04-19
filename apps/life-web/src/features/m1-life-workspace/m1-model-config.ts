@@ -39,6 +39,20 @@ const M1EmbeddingConfigSchema = object({
 export type M1ModelConfig = InferOutput<typeof M1ModelConfigSchema>
 export type M1EmbeddingConfig = InferOutput<typeof M1EmbeddingConfigSchema>
 
+function readRequiredEnvString(value: unknown, envName: string): string {
+  if (typeof value !== 'string') {
+    throw new TypeError(`模型配置缺少 ${envName}，请先补齐环境变量。`)
+  }
+
+  const trimmedValue = value.trim()
+
+  if (!trimmedValue) {
+    throw new TypeError(`模型配置缺少 ${envName}，请先补齐环境变量。`)
+  }
+
+  return trimmedValue
+}
+
 function readNullableEnvString(value: unknown): null | string {
   if (typeof value !== 'string') {
     return null
@@ -68,9 +82,9 @@ export function readM1ModelConfig(): M1ModelConfig {
   }
 
   return parse(M1ModelConfigSchema, {
-    apiKey: import.meta.env.VITE_M1_MODEL_API_KEY,
-    baseUrl: import.meta.env.VITE_M1_MODEL_BASE_URL,
-    model: import.meta.env.VITE_M1_MODEL_NAME,
+    apiKey: readRequiredEnvString(import.meta.env.VITE_M1_MODEL_API_KEY, 'VITE_M1_MODEL_API_KEY'),
+    baseUrl: readRequiredEnvString(import.meta.env.VITE_M1_MODEL_BASE_URL, 'VITE_M1_MODEL_BASE_URL'),
+    model: readRequiredEnvString(import.meta.env.VITE_M1_MODEL_NAME, 'VITE_M1_MODEL_NAME'),
     temperature: rawTemperature,
   })
 }

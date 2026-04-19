@@ -14,6 +14,16 @@ import {
   resolveRelationshipReplyGuidance,
 } from './index'
 
+function createRelationshipEventAt(
+  createdAt: string,
+  input: Parameters<typeof createRelationshipEvent>[0],
+) {
+  return parseRelationshipEventRecord({
+    ...createRelationshipEvent(input),
+    createdAt,
+  })
+}
+
 describe('life-relationship runtime', () => {
   it('在紧张窗口里把降温承接识别为修复事件', () => {
     const baseState = createDefaultRelationshipState({
@@ -178,6 +188,25 @@ describe('life-relationship runtime', () => {
     expect(inferredEvent).toBeNull()
   })
 
+  it('does not write neutral turns as relationship events when interpretation stays noisy', () => {
+    const state = createDefaultRelationshipState({
+      lifeId: 'life-interpretation-noise',
+    })
+
+    const inferredEvent = inferRelationshipEventFromTurn({
+      assistantReply: '好，那我们先放这里。',
+      currentState: state,
+      interpretationContext: {
+        topHypothesisKinds: ['noise', 'busy'],
+        uncertaintyLevel: 'high',
+      },
+      lifeId: state.lifeId,
+      userMessage: '嗯。',
+    })
+
+    expect(inferredEvent).toBeNull()
+  })
+
   it('p3-R7 明确冲突升级时推断 conflict，并切换到谨慎修复 guidance', () => {
     const state = createDefaultRelationshipState({
       lifeId: 'life-conflict-turn',
@@ -311,6 +340,125 @@ describe('life-relationship runtime', () => {
     expect(finalState.momentum).toBeGreaterThanOrEqual(-100)
   })
 
+  it('keeps a multi-day conflict -> repair -> stabilizing timeline conservative before returning to steady support', () => {
+    const repairingState = parseRelationshipStateRecord({
+      ...createDefaultRelationshipState({
+        lifeId: 'life-long-window-repair',
+      }),
+      intimacyScore: 18,
+      repairPressure: 48,
+      stage: 'repairing',
+      tensionScore: 74,
+      trustScore: 26,
+      updatedAt: '2026-04-10T09:00:00.000Z',
+    })
+
+    const conflictEvent = createRelationshipEventAt('2026-04-10T09:00:00.000Z', {
+      intimacyDelta: -8,
+      lifeId: repairingState.lifeId,
+      repairDelta: 14,
+      summary: '前一轮冲突让关系进入高压修复窗口。',
+      tensionDelta: 18,
+      trustDelta: -10,
+      type: 'conflict',
+    })
+    const firstRepair = createRelationshipEventAt('2026-04-11T09:00:00.000Z', {
+      intimacyDelta: 5,
+      lifeId: repairingState.lifeId,
+      repairDelta: -18,
+      summary: '第一轮修复先降温并承接情绪。',
+      tensionDelta: -12,
+      trustDelta: 8,
+      type: 'repair',
+    })
+
+    const afterFirstRepair = applyRelationshipEvent(repairingState, firstRepair)
+    const firstGuidance = resolveRelationshipReplyGuidance(afterFirstRepair, [firstRepair, conflictEvent])
+
+    expect(afterFirstRepair.tensionScore).toBeLessThan(repairingState.tensionScore)
+    expect(firstGuidance.mode).toBe('careful-repair')
+
+    const secondRepair = inferRelationshipEventFromTurn({
+      assistantReply: '好，我先不追问，我们只把这一次的感受慢慢说清楚。',
+      currentState: afterFirstRepair,
+      lifeId: afterFirstRepair.lifeId,
+      recentEvents: [firstRepair, conflictEvent],
+      sourceSessionId: 'session-repair-day-2',
+      userMessage: '谢谢你刚才没有逼我，我们可以慢一点聊。',
+    })
+
+    expect(secondRepair).not.toBeNull()
+    expect(secondRepair?.type).toBe('repair')
+
+    const secondRepairAt = parseRelationshipEventRecord({
+      ...secondRepair!,
+      createdAt: '2026-04-13T09:00:00.000Z',
+    })
+    const afterSecondRepair = applyRelationshipEvent(afterFirstRepair, secondRepairAt)
+    const secondGuidance = resolveRelationshipReplyGuidance(afterSecondRepair, [secondRepairAt, firstRepair, conflictEvent])
+
+    expect(afterSecondRepair.tensionScore).toBeLessThan(afterFirstRepair.tensionScore)
+    expect(secondGuidance.mode).toBe('careful-repair')
+
+    const stabilizingWarmEvent = createRelationshipEventAt('2026-04-17T09:00:00.000Z', {
+      intimacyDelta: 3,
+      lifeId: afterSecondRepair.lifeId,
+      repairDelta: -2,
+      summary: '关系开始回到平稳支持，而不是直接过热升温。',
+      tensionDelta: -2,
+      trustDelta: 3,
+      type: 'warming',
+    })
+
+    const stabilizedState = applyRelationshipEvent(afterSecondRepair, stabilizingWarmEvent)
+    const stabilizingGuidance = resolveRelationshipReplyGuidance(stabilizedState, [stabilizingWarmEvent, secondRepairAt, firstRepair])
+
+    expect(stabilizedState.stage).toBe('familiar')
+    expect(stabilizingGuidance.mode).toBe('steady-support')
+    expect(stabilizingGuidance.mode).not.toBe('warm-bonding')
+  })
+
+  it('does not jump into warm-bonding immediately after a repaired conflict timeline', () => {
+    const repairingState = parseRelationshipStateRecord({
+      ...createDefaultRelationshipState({
+        lifeId: 'life-recovery-hold',
+      }),
+      intimacyScore: 24,
+      repairPressure: 44,
+      stage: 'repairing',
+      tensionScore: 70,
+      trustScore: 30,
+      updatedAt: '2026-04-10T09:00:00.000Z',
+    })
+
+    const repairEvent = createRelationshipEventAt('2026-04-11T09:00:00.000Z', {
+      intimacyDelta: 4,
+      lifeId: repairingState.lifeId,
+      repairDelta: -16,
+      summary: '修复开始缓和前一轮冲突。',
+      tensionDelta: -10,
+      trustDelta: 7,
+      type: 'repair',
+    })
+    const warmingEvent = createRelationshipEventAt('2026-04-14T09:00:00.000Z', {
+      intimacyDelta: 2,
+      lifeId: repairingState.lifeId,
+      repairDelta: -2,
+      summary: '晚些时候只出现了低压、轻量的继续陪伴。',
+      tensionDelta: -1,
+      trustDelta: 2,
+      type: 'warming',
+    })
+
+    const afterRepair = applyRelationshipEvent(repairingState, repairEvent)
+    const afterWarming = applyRelationshipEvent(afterRepair, warmingEvent)
+    const guidance = resolveRelationshipReplyGuidance(afterWarming, [warmingEvent, repairEvent])
+
+    expect(afterWarming.stage).not.toBe('close')
+    expect(afterWarming.stage).not.toBe('bonding')
+    expect(guidance.mode).toBe('steady-support')
+  })
+
   it('writes proactive follow-up into repair events when the relationship is strained', () => {
     const strainedState = parseRelationshipStateRecord({
       ...createDefaultRelationshipState({
@@ -336,5 +484,128 @@ describe('life-relationship runtime', () => {
     expect(proactiveEvent).not.toBeNull()
     expect(proactiveEvent?.type).toBe('repair')
     expect(proactiveEvent?.repairDelta).toBeLessThan(0)
+  })
+
+  it('keeps proactive repair follow-up more restrained when persona governance is tightened', () => {
+    const repairingState = parseRelationshipStateRecord({
+      ...createDefaultRelationshipState({
+        lifeId: 'life-governance-repair',
+      }),
+      repairPressure: 44,
+      stage: 'repairing',
+      tensionScore: 70,
+      trustScore: 36,
+      updatedAt: new Date().toISOString(),
+    })
+
+    const proactiveEvent = inferRelationshipEventFromProactiveMessage({
+      assistantReply: '我记得你前面提过那件事，如果你愿意，我们可以慢一点把它接回来。',
+      currentState: repairingState,
+      governanceContext: {
+        correctionPressure: 'high',
+        driftKinds: ['boundary-attachment'],
+        driftSeverity: 'high',
+        pendingCorrection: true,
+        stabilityConfidence: 'low',
+      },
+      lifeId: repairingState.lifeId,
+      taskReason: '继续低压修复窗口跟进',
+      trigger: 'memory-follow-up',
+      urgency: 'medium',
+    })
+
+    expect(proactiveEvent).not.toBeNull()
+    expect(proactiveEvent?.type).toBe('repair')
+    expect(proactiveEvent?.intimacyDelta).toBe(1)
+    expect(proactiveEvent?.trustDelta).toBe(3)
+  })
+
+  it('treats digest follow-up as a repair-style proactive event in repair windows', () => {
+    const repairingState = parseRelationshipStateRecord({
+      ...createDefaultRelationshipState({
+        lifeId: 'life-digest-follow-up',
+      }),
+      repairPressure: 41,
+      stage: 'repairing',
+      tensionScore: 64,
+      trustScore: 39,
+      updatedAt: new Date().toISOString(),
+    })
+
+    const proactiveEvent = inferRelationshipEventFromProactiveMessage({
+      assistantReply: '上次那件事如果你还想继续，我可以先陪你把最卡的那一步捋清。',
+      currentState: repairingState,
+      lifeId: repairingState.lifeId,
+      taskReason: '继续承接上次摘要里的未完问题',
+      trigger: 'digest-follow-up',
+      urgency: 'medium',
+    })
+
+    expect(proactiveEvent).not.toBeNull()
+    expect(proactiveEvent?.type).toBe('repair')
+    expect(proactiveEvent?.repairDelta).toBeLessThan(0)
+  })
+
+  it('shrinks generic proactive warming when sensitive boundary drift is active', () => {
+    const closeState = parseRelationshipStateRecord({
+      ...createDefaultRelationshipState({
+        lifeId: 'life-governance-warming',
+      }),
+      intimacyScore: 76,
+      stage: 'close',
+      trustScore: 74,
+      updatedAt: new Date().toISOString(),
+    })
+
+    const proactiveEvent = inferRelationshipEventFromProactiveMessage({
+      assistantReply: '晚上好，路过来轻轻问一句，你这会儿还好吗？',
+      currentState: closeState,
+      governanceContext: {
+        correctionPressure: 'medium',
+        driftKinds: ['boundary-reality'],
+        driftSeverity: 'high',
+        pendingCorrection: false,
+        stabilityConfidence: 'medium',
+      },
+      lifeId: closeState.lifeId,
+      taskReason: '固定时段轻量问候',
+      trigger: 'scheduled-check-in',
+      urgency: 'medium',
+    })
+
+    expect(proactiveEvent).not.toBeNull()
+    expect(proactiveEvent?.type).toBe('warming')
+    expect(proactiveEvent?.intimacyDelta).toBe(1)
+    expect(proactiveEvent?.trustDelta).toBe(1)
+  })
+
+  it('holds proactive warming to zero when interaction governance enters boundary cooldown', () => {
+    const closeState = parseRelationshipStateRecord({
+      ...createDefaultRelationshipState({
+        lifeId: 'life-governance-interaction-hold',
+      }),
+      intimacyScore: 76,
+      stage: 'close',
+      trustScore: 74,
+      updatedAt: new Date().toISOString(),
+    })
+
+    const proactiveEvent = inferRelationshipEventFromProactiveMessage({
+      assistantReply: '晚上好，来轻轻问一句你这会儿还好吗？',
+      currentState: closeState,
+      governanceContext: {
+        interactionBufferMode: 'boundary',
+        interactionIntimacyCap: 'hold',
+        interactionRiskLevel: 'high',
+      },
+      lifeId: closeState.lifeId,
+      taskReason: '固定时段轻量问候',
+      trigger: 'scheduled-check-in',
+      urgency: 'medium',
+    })
+
+    expect(proactiveEvent).not.toBeNull()
+    expect(proactiveEvent?.intimacyDelta).toBe(0)
+    expect(proactiveEvent?.trustDelta).toBe(0)
   })
 })

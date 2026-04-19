@@ -35,6 +35,15 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
+      '@digital-life-capsule/life-interaction-governance': fileURLToPath(
+        new URL('../../packages/life-interaction-governance/src/index.ts', import.meta.url),
+      ),
+      '@digital-life-capsule/life-interpretation': fileURLToPath(
+        new URL('../../packages/life-interpretation/src/index.ts', import.meta.url),
+      ),
+      '@digital-life-capsule/life-memory-duckdb': fileURLToPath(
+        new URL('../../packages/life-memory-duckdb/src/index.ts', import.meta.url),
+      ),
     },
   },
   server: {

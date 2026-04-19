@@ -119,6 +119,8 @@ export interface InferRelationshipEventFromTurnInput {
   assistantReply: string
   counterpartId?: string
   currentState?: RelationshipStateRecord | null
+  governanceContext?: RelationshipPersonaGovernanceContext | null
+  interpretationContext?: RelationshipInterpretationContext | null
   lifeId: string
   recentEvents?: RelationshipEventRecord[]
   sourceSessionId?: string | null
@@ -129,11 +131,35 @@ export interface InferRelationshipEventFromProactiveMessageInput {
   assistantReply: string
   counterpartId?: string
   currentState?: RelationshipStateRecord | null
+  governanceContext?: RelationshipPersonaGovernanceContext | null
   lifeId: string
   sourceSessionId?: string | null
   taskReason: string
-  trigger: 'cold-start' | 'memory-follow-up' | 'scheduled-check-in' | 'session-reopen'
+  trigger:
+    | 'cold-start'
+    | 'digest-follow-up'
+    | 'memory-follow-up'
+    | 'scheduled-check-in'
+    | 'session-reopen'
+    | 'timeline-check-in'
   urgency: 'high' | 'low' | 'medium'
+}
+
+export interface RelationshipPersonaGovernanceContext {
+  correctionPressure?: 'high' | 'low' | 'medium'
+  driftKinds?: string[]
+  driftSeverity?: 'critical' | 'high' | 'low' | 'medium'
+  interactionBufferMode?: 'boundary' | 'cooldown' | 'none' | 'repair'
+  interactionIntimacyCap?: 'hold' | 'normal' | 'slow'
+  interactionRiskLevel?: 'high' | 'low' | 'medium'
+  pendingCorrection?: boolean
+  suppressedProactiveTriggers?: string[]
+  stabilityConfidence?: 'high' | 'low' | 'medium'
+}
+
+export interface RelationshipInterpretationContext {
+  topHypothesisKinds?: string[]
+  uncertaintyLevel?: 'high' | 'low' | 'medium'
 }
 
 export interface RelationshipStateRepo {
@@ -310,6 +336,15 @@ function buildRelationshipEventDraft(
   const latestEvent = pickLatestRelationshipEvent(input.recentEvents ?? [])
   const currentStage = input.currentState?.stage ?? null
   const inRepairWindow = currentStage === 'repairing' || currentStage === 'strained'
+  const topHypothesisKinds = input.interpretationContext?.topHypothesisKinds ?? []
+  const noisyInterpretation = topHypothesisKinds.includes('noise') || topHypothesisKinds.includes('busy')
+  const repairInterpretation = topHypothesisKinds.includes('repair-seeking')
+  const boundaryInterpretation = topHypothesisKinds.includes('boundary-probing')
+  const attachmentInterpretation = topHypothesisKinds.includes('attachment-seeking')
+  const avoidantInterpretation = topHypothesisKinds.includes('avoidance')
+  const interactionHold = input.governanceContext?.interactionIntimacyCap === 'hold'
+    || input.governanceContext?.interactionBufferMode === 'boundary'
+    || input.governanceContext?.interactionBufferMode === 'cooldown'
 
   if (!combinedText) {
     return null
@@ -322,12 +357,13 @@ function buildRelationshipEventDraft(
   const boundaryMatches = countMatchedKeywords(userText, boundaryKeywords)
   const withdrawalMatches = countMatchedKeywords(userText, withdrawalKeywords)
   const repairSignalMatches = countMatchedKeywords(combinedText, repairSignalKeywords)
-  const shouldPreferRepair = inRepairWindow
+  const shouldPreferRepair = repairInterpretation
+    || inRepairWindow
     || latestEvent?.type === 'boundary'
     || latestEvent?.type === 'conflict'
     || latestEvent?.type === 'repair'
 
-  if (boundaryMatches > 0) {
+  if (boundaryMatches > 0 || boundaryInterpretation) {
     const escalatedBoundary = currentStage === 'bonding' || currentStage === 'close'
 
     return {
@@ -345,6 +381,10 @@ function buildRelationshipEventDraft(
       trustDelta: escalatedBoundary ? -4 : -2,
       type: 'boundary',
     }
+  }
+
+  if (noisyInterpretation && conflictMatches === 0 && repairMatches === 0 && boundaryMatches === 0) {
+    return null
   }
 
   if (
@@ -388,7 +428,7 @@ function buildRelationshipEventDraft(
     }
   }
 
-  if (withdrawalMatches > 0) {
+  if (withdrawalMatches > 0 || avoidantInterpretation) {
     return {
       detail: `用户在本轮里出现明显退缩或抽离表达：${input.userMessage.trim()}`,
       importanceScore: 2,
@@ -408,14 +448,14 @@ function buildRelationshipEventDraft(
     return {
       detail: `用户在本轮里表达了更深的自我暴露或信任：${input.userMessage.trim()}`,
       importanceScore: 4,
-      intimacyDelta: 6,
+      intimacyDelta: interactionHold ? 2 : 6,
       keywords: ['坦白', '信任', '暴露'],
       lifeId: input.lifeId,
       repairDelta: -4,
       sourceSessionId: input.sourceSessionId,
       summary: '用户在本轮里表达了更深层的信任与自我暴露。',
       tensionDelta: -2,
-      trustDelta: 10,
+      trustDelta: interactionHold ? 5 : 10,
       type: 'trust',
     }
   }
@@ -423,15 +463,15 @@ function buildRelationshipEventDraft(
   if (warmMatches >= 2) {
     return {
       detail: `本轮对话出现了更亲近、更柔和的互动信号：${input.userMessage.trim()} / ${input.assistantReply.trim()}`.trim(),
-      importanceScore: 3,
-      intimacyDelta: 9,
+      importanceScore: attachmentInterpretation ? 2 : 3,
+      intimacyDelta: interactionHold ? 2 : attachmentInterpretation ? 6 : 9,
       keywords: ['亲近', '温暖', '回应'],
       lifeId: input.lifeId,
       repairDelta: -4,
       sourceSessionId: input.sourceSessionId,
       summary: '本轮对话让关系进一步变得更亲近、更自然。',
       tensionDelta: -3,
-      trustDelta: 6,
+      trustDelta: interactionHold ? 2 : attachmentInterpretation ? 4 : 6,
       type: 'bonding',
     }
   }
@@ -440,14 +480,14 @@ function buildRelationshipEventDraft(
     return {
       detail: `本轮对话整体偏向支持与温和陪伴：${input.userMessage.trim()} / ${input.assistantReply.trim()}`.trim(),
       importanceScore: 2,
-      intimacyDelta: 4,
+      intimacyDelta: interactionHold ? 1 : 4,
       keywords: ['支持', '陪伴', '温和'],
       lifeId: input.lifeId,
       repairDelta: -2,
       sourceSessionId: input.sourceSessionId,
       summary: '本轮对话强化了稳定陪伴和温和回应的关系感。',
       tensionDelta: -1,
-      trustDelta: 4,
+      trustDelta: interactionHold ? 2 : 4,
       type: 'warming',
     }
   }
@@ -469,6 +509,30 @@ export function inferRelationshipEventFromTurn(
 
 function resolveProactiveEventImportance(urgency: InferRelationshipEventFromProactiveMessageInput['urgency']) {
   return urgency === 'high' ? 4 : urgency === 'medium' ? 3 : 2
+}
+
+function hasSensitiveBoundaryGovernance(
+  governanceContext: InferRelationshipEventFromProactiveMessageInput['governanceContext'],
+) {
+  const driftKinds = governanceContext?.driftKinds ?? []
+
+  return driftKinds.includes('boundary-reality')
+    || driftKinds.includes('boundary-rescue')
+    || driftKinds.includes('boundary-attachment')
+}
+
+function shouldRestrictRelationshipCadence(
+  governanceContext: InferRelationshipEventFromProactiveMessageInput['governanceContext'],
+) {
+  return governanceContext?.pendingCorrection === true
+    || governanceContext?.driftSeverity === 'critical'
+    || (governanceContext?.driftSeverity === 'high' && hasSensitiveBoundaryGovernance(governanceContext))
+    || governanceContext?.correctionPressure === 'high'
+    || governanceContext?.interactionBufferMode === 'boundary'
+    || governanceContext?.interactionBufferMode === 'cooldown'
+    || governanceContext?.interactionRiskLevel === 'high'
+    || governanceContext?.interactionIntimacyCap === 'hold'
+    || governanceContext?.stabilityConfidence === 'low'
 }
 
 /**
@@ -498,21 +562,31 @@ export function inferRelationshipEventFromProactiveMessage(
 
   const currentStage = input.currentState?.stage ?? 'stranger'
   const importanceScore = resolveProactiveEventImportance(input.urgency)
+  const cadenceRestricted = shouldRestrictRelationshipCadence(input.governanceContext)
+  const sensitiveBoundaryGovernance = hasSensitiveBoundaryGovernance(input.governanceContext)
+  const interactionHold = input.governanceContext?.interactionIntimacyCap === 'hold'
+    || input.governanceContext?.interactionBufferMode === 'boundary'
+    || input.governanceContext?.interactionBufferMode === 'cooldown'
   const detail = `主动触达原因：${taskReason || '维持关系温度'}；主动消息：${assistantReply}`.trim()
 
-  if (currentStage === 'strained' || currentStage === 'repairing' || input.trigger === 'memory-follow-up') {
+  if (
+    currentStage === 'strained'
+    || currentStage === 'repairing'
+    || input.trigger === 'memory-follow-up'
+    || input.trigger === 'digest-follow-up'
+  ) {
     return createRelationshipEvent({
       counterpartId: input.counterpartId,
       detail,
       importanceScore,
-      intimacyDelta: 2,
+      intimacyDelta: interactionHold ? 0 : cadenceRestricted ? 1 : 2,
       keywords: ['主动跟进', '修复', '承接'],
       lifeId: input.lifeId,
-      repairDelta: -8,
+      repairDelta: cadenceRestricted ? -6 : -8,
       sourceSessionId: input.sourceSessionId,
       summary: '数字生命主动跟进了上一轮未完事项，并尝试为关系降温或修复留出空间。',
       tensionDelta: -5,
-      trustDelta: 5,
+      trustDelta: interactionHold ? 2 : cadenceRestricted ? 3 : 5,
       type: 'repair',
     })
   }
@@ -522,14 +596,14 @@ export function inferRelationshipEventFromProactiveMessage(
       counterpartId: input.counterpartId,
       detail,
       importanceScore,
-      intimacyDelta: 2,
+      intimacyDelta: interactionHold ? 0 : cadenceRestricted ? 1 : 2,
       keywords: ['主动开场', '冷启动', '建立联系'],
       lifeId: input.lifeId,
       repairDelta: -1,
       sourceSessionId: input.sourceSessionId,
       summary: '数字生命在冷启动场景下主动开场，开始建立基础关系温度。',
       tensionDelta: -1,
-      trustDelta: 3,
+      trustDelta: interactionHold ? 0 : cadenceRestricted ? 1 : 3,
       type: 'warming',
     })
   }
@@ -538,14 +612,22 @@ export function inferRelationshipEventFromProactiveMessage(
     counterpartId: input.counterpartId,
     detail,
     importanceScore,
-    intimacyDelta: input.urgency === 'high' ? 5 : 4,
+    intimacyDelta: interactionHold
+      ? 0
+      : cadenceRestricted
+        ? (sensitiveBoundaryGovernance ? 1 : 2)
+        : input.urgency === 'high' ? 5 : 4,
     keywords: ['主动问候', '维持温度', '持续存在'],
     lifeId: input.lifeId,
     repairDelta: -2,
     sourceSessionId: input.sourceSessionId,
     summary: '数字生命主动发起了一次轻量问候，用来维持关系温度与持续存在感。',
     tensionDelta: -2,
-    trustDelta: input.urgency === 'high' ? 4 : 3,
+    trustDelta: interactionHold
+      ? 0
+      : cadenceRestricted
+        ? (sensitiveBoundaryGovernance ? 1 : 2)
+        : input.urgency === 'high' ? 4 : 3,
     type: 'warming',
   })
 }

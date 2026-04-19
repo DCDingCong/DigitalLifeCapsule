@@ -6,6 +6,8 @@ import type {
 
 import { computed, shallowRef } from 'vue'
 
+import { resolveWorkspaceSessionBadges } from './workspace-presentation'
+
 interface Props {
   activeSessionId: string | null
   disabled?: boolean
@@ -95,6 +97,22 @@ function handleDelete(sessionId: string) {
   openedMenuSessionId.value = null
   emit('delete', sessionId)
 }
+
+function resolveBadgeClass(tone: ReturnType<typeof resolveWorkspaceSessionBadges>[number]['tone']) {
+  if (tone === 'success') {
+    return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200'
+  }
+
+  if (tone === 'warning') {
+    return 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-200'
+  }
+
+  if (tone === 'danger') {
+    return 'bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:text-rose-200'
+  }
+
+  return 'bg-slate-100 text-slate-600 dark:bg-slate-900 dark:text-slate-300'
+}
 </script>
 
 <template>
@@ -147,6 +165,21 @@ function handleDelete(sessionId: string) {
               <p :class="['truncate text-[11px] leading-4 opacity-70']">
                 {{ resolveSessionPreview(session) }}
               </p>
+              <div
+                v-if="resolveWorkspaceSessionBadges(session).length > 0"
+                :class="['mt-1.5 flex flex-wrap gap-1']"
+              >
+                <span
+                  v-for="badge in resolveWorkspaceSessionBadges(session)"
+                  :key="badge.label"
+                  :class="[
+                    'rounded-full px-1.75 py-0.5 text-[10px] font-medium',
+                    resolveBadgeClass(badge.tone),
+                  ]"
+                >
+                  {{ badge.label }}
+                </span>
+              </div>
             </button>
 
             <div :class="['relative shrink-0']">

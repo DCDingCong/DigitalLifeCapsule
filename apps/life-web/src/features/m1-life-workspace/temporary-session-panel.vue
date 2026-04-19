@@ -7,15 +7,29 @@ import type {
   TemporarySessionRecord,
 } from '@digital-life-capsule/life-core'
 import type { MemoryRecallCandidate } from '@digital-life-capsule/life-memory'
+import type { RelationshipStage } from '@digital-life-capsule/life-relationship'
+import type { M1SpeechPlaybackStatus } from './m1-speech-runtime'
 
 import { computed, shallowRef } from 'vue'
+
+import {
+  resolveWorkspaceDeliverySourceLabel,
+  resolveWorkspaceRelationshipStageLabel,
+  resolveWorkspaceStreamStatusLabel,
+} from './workspace-presentation'
 
 interface Props {
   activeSession: TemporarySessionRecord | null
   disabled?: boolean
+  pendingProactiveCount?: number
+  personaStateLabel?: null | string
   recallCandidates?: MemoryRecallCandidate[]
   recallQuery?: string
+  relationshipStage?: null | RelationshipStage
   selectedLifeName?: null | string
+  speechPlaybackAvailable?: boolean
+  speechPlaybackStatus?: M1SpeechPlaybackStatus
+  speechPlaybackTargetId?: null | string
 }
 
 interface SessionRenderMessageItem {
@@ -35,14 +49,23 @@ type SessionRenderItem = SessionRenderMessageItem | SessionRenderAssistantGroupI
 
 const props = withDefaults(defineProps<Props>(), {
   disabled: false,
+  pendingProactiveCount: 0,
+  personaStateLabel: null,
   recallCandidates: () => [],
   recallQuery: '',
+  relationshipStage: null,
   selectedLifeName: null,
+  speechPlaybackAvailable: false,
+  speechPlaybackStatus: 'idle',
+  speechPlaybackTargetId: null,
 })
 
 const emit = defineEmits<{
+  openContext: []
+  playSpeech: [groupId: string]
   send: [content: string]
   start: []
+  stopSpeech: []
 }>()
 
 const draft = shallowRef('')
@@ -50,6 +73,25 @@ const draft = shallowRef('')
 const canInteract = computed(() => !props.disabled && !!props.selectedLifeName)
 const sendDisabled = computed(() => !canInteract.value || !draft.value.trim())
 const visibleRecallCandidates = computed(() => props.recallCandidates.slice(0, 3))
+const headerSignals = computed(() => {
+  const signals: string[] = []
+
+  if (props.personaStateLabel) {
+    signals.push(props.personaStateLabel)
+  }
+
+  signals.push(`关系 ${resolveWorkspaceRelationshipStageLabel(props.relationshipStage)}`)
+
+  if (props.pendingProactiveCount > 0) {
+    signals.push(`待处理主动 ${props.pendingProactiveCount}`)
+  }
+
+  if (props.recallCandidates.length > 0) {
+    signals.push(`本轮召回 ${props.recallCandidates.length}`)
+  }
+
+  return signals
+})
 const renderItems = computed<SessionRenderItem[]>(() =>
   buildSessionRenderItems(props.activeSession?.messages ?? []),
 )
@@ -131,7 +173,7 @@ function avatarText(role: TemporarySessionRecord['messages'][number]['role']) {
   return '系统'
 }
 
-function resolveAssistantSliceLabel(sliceType: TemporarySessionMessageSliceType | undefined): string | null {
+function resolveAssistantSliceLabel(sliceType: TemporarySessionMessageSliceType | undefined): null | string {
   if (sliceType === 'reflection') {
     return '理解'
   }
@@ -143,36 +185,12 @@ function resolveAssistantSliceLabel(sliceType: TemporarySessionMessageSliceType 
   return null
 }
 
-function resolveAssistantStatusLabel(status: TemporarySessionMessageStreamStatus): string | null {
-  if (status === 'streaming') {
-    return '生成中'
-  }
-
-  if (status === 'interrupted') {
-    return '已中断'
-  }
-
-  if (status === 'failed') {
-    return '生成失败'
-  }
-
-  return null
+function resolveAssistantStatusLabel(status: TemporarySessionMessageStreamStatus): null | string {
+  return resolveWorkspaceStreamStatusLabel(status)
 }
 
-function resolveDeliverySourceLabel(source: null | TemporarySessionMessageDeliverySource): string | null {
-  if (source === 'proactive') {
-    return '主动发起'
-  }
-
-  if (source === 'scheduled') {
-    return '固定触发'
-  }
-
-  if (source === 'follow-up') {
-    return '记忆跟进'
-  }
-
-  return null
+function resolveDeliverySourceLabel(source: null | TemporarySessionMessageDeliverySource): null | string {
+  return resolveWorkspaceDeliverySourceLabel(source)
 }
 
 function resolveAssistantSliceClass(sliceType: TemporarySessionMessageSliceType | undefined) {
@@ -185,6 +203,42 @@ function resolveAssistantSliceClass(sliceType: TemporarySessionMessageSliceType 
   }
 
   return 'border-slate-200/80 bg-white/96 dark:border-slate-800 dark:bg-slate-950/96'
+}
+
+function resolveAssistantGroupText(messages: TemporarySessionMessage[]): string {
+  return messages
+    .map(message => message.content.trim())
+    .filter(Boolean)
+    .join('\n\n')
+}
+
+function isSpeechTarget(groupId: string): boolean {
+  return props.speechPlaybackTargetId === groupId
+}
+
+function resolveSpeechActionLabel(groupId: string): string {
+  if (isSpeechTarget(groupId) && props.speechPlaybackStatus === 'synthesizing') {
+    return '合成中'
+  }
+
+  if (isSpeechTarget(groupId) && props.speechPlaybackStatus === 'playing') {
+    return '停止朗读'
+  }
+
+  if (isSpeechTarget(groupId) && props.speechPlaybackStatus === 'failed') {
+    return '重试朗读'
+  }
+
+  return '朗读'
+}
+
+function handleSpeechAction(groupId: string) {
+  if (isSpeechTarget(groupId) && props.speechPlaybackStatus === 'playing') {
+    emit('stopSpeech')
+    return
+  }
+
+  emit('playSpeech', groupId)
 }
 
 function handleSend() {
@@ -230,18 +284,39 @@ function handleTextareaKeydown(event: KeyboardEvent) {
             {{ activeSession?.title || '开始一场新的会话' }}
           </h2>
           <p :class="['mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400']">
-            {{ selectedLifeName ? '当前会话会显示多段回复、流式状态和本轮记忆提示。' : '先选择或创建一个生命，再进入会话。' }}
+            {{ selectedLifeName ? '主会话区保持为默认焦点，新增的主动调度、流式状态和记忆召回只做轻量提示。' : '先选择或创建一个生命，再进入会话。' }}
           </p>
+          <div
+            v-if="headerSignals.length > 0"
+            :class="['mt-2 flex flex-wrap gap-1.5']"
+          >
+            <span
+              v-for="signal in headerSignals"
+              :key="signal"
+              :class="['rounded-full bg-slate-100 px-2.5 py-1 text-[11px] text-slate-600 dark:bg-slate-900 dark:text-slate-300']"
+            >
+              {{ signal }}
+            </span>
+          </div>
         </div>
 
-        <button
-          :class="['inline-flex items-center justify-center rounded-4 border border-slate-300 px-3 py-1.75 text-xs font-medium text-slate-800 transition hover:border-cyan-500 hover:text-cyan-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:text-slate-100 dark:hover:text-cyan-300']"
-          :disabled="!canInteract"
-          type="button"
-          @click="emit('start')"
-        >
-          新建会话
-        </button>
+        <div :class="['flex items-center gap-2']">
+          <button
+            :class="['inline-flex items-center justify-center rounded-4 border border-slate-300 px-3 py-1.75 text-xs font-medium text-slate-700 transition hover:border-cyan-500 hover:text-cyan-700 xl:hidden dark:border-slate-700 dark:text-slate-100 dark:hover:text-cyan-300']"
+            type="button"
+            @click="emit('openContext')"
+          >
+            查看上下文
+          </button>
+          <button
+            :class="['inline-flex items-center justify-center rounded-4 border border-slate-300 px-3 py-1.75 text-xs font-medium text-slate-800 transition hover:border-cyan-500 hover:text-cyan-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:text-slate-100 dark:hover:text-cyan-300']"
+            :disabled="!canInteract"
+            type="button"
+            @click="emit('start')"
+          >
+            新建会话
+          </button>
+        </div>
       </div>
     </header>
 
@@ -249,6 +324,23 @@ function handleTextareaKeydown(event: KeyboardEvent) {
       v-if="activeSession"
       :class="['flex min-h-0 flex-1 flex-col']"
     >
+      <div
+        v-if="activeSession.sessionDigest"
+        :class="['border-b border-sky-200 bg-sky-50/75 px-4 py-2 dark:border-sky-900/70 dark:bg-sky-950/25']"
+      >
+        <div :class="['flex flex-wrap items-center justify-between gap-2']">
+          <p :class="['text-xs font-medium text-sky-900 dark:text-sky-100']">
+            较早内容已压缩为阶段摘要
+          </p>
+          <p :class="['text-[11px] leading-5 text-sky-700 dark:text-sky-200']">
+            {{ activeSession.sessionDigest.activeTopics.slice(0, 2).join(' · ') || '等待更多主题' }}
+          </p>
+        </div>
+        <p :class="['mt-1 text-xs leading-5 text-sky-800 dark:text-sky-200']">
+          {{ activeSession.sessionDigest.summary }}
+        </p>
+      </div>
+
       <div
         v-if="visibleRecallCandidates.length > 0"
         :class="['border-b border-amber-200 bg-amber-50/75 px-4 py-2 dark:border-amber-900/70 dark:bg-amber-950/25']"
@@ -363,6 +455,20 @@ function handleTextareaKeydown(event: KeyboardEvent) {
                   >
                     {{ resolveAssistantStatusLabel(item.streamStatus) }}
                   </span>
+                  <button
+                    v-if="speechPlaybackAvailable && resolveAssistantGroupText(item.messages)"
+                    :class="[
+                      'inline-flex items-center justify-center rounded-full border px-2.5 py-0.5 text-[10px] font-medium transition',
+                      isSpeechTarget(item.groupId) && speechPlaybackStatus === 'playing'
+                        ? 'border-cyan-500 bg-cyan-50 text-cyan-700 dark:bg-cyan-950/40 dark:text-cyan-200'
+                        : 'border-slate-300 text-slate-700 hover:border-cyan-500 hover:text-cyan-700 dark:border-slate-700 dark:text-slate-200 dark:hover:border-cyan-500 dark:hover:text-cyan-300',
+                    ]"
+                    :disabled="item.streamStatus === 'streaming' || (isSpeechTarget(item.groupId) && speechPlaybackStatus === 'synthesizing')"
+                    type="button"
+                    @click="handleSpeechAction(item.groupId)"
+                  >
+                    {{ resolveSpeechActionLabel(item.groupId) }}
+                  </button>
                 </div>
 
                 <div :class="['flex flex-col gap-2']">
@@ -432,7 +538,7 @@ function handleTextareaKeydown(event: KeyboardEvent) {
           <p :class="['text-sm leading-6 text-slate-600 dark:text-slate-300']">
             {{ selectedLifeName
               ? '直接发送第一条消息，系统会自动创建默认会话。'
-              : '先从侧边栏创建生命或导入 AIRI 档案。'
+              : '先从导航里创建生命或导入 AIRI 档案。'
             }}
           </p>
         </div>
