@@ -168,6 +168,7 @@
 - `Life` 不直接存储 `Memory` 内容，只保存记忆空间引用。
 - `Life` 不直接存储 `Relationship` 状态，只通过外部关系记录关联。
 - `Workspace` 负责交互入口和会话承载，不替代 `Life` 档案本身。
+- 面向客户交付路线中，`Life` 的稳定本体版本与关系演化版本进一步拆到 [customer-delivery](./customer-delivery.md) 中的 `LifeCoreProfileVersion / LifeUserExpressionVersion`。
 
 ## 当前实现备注
 

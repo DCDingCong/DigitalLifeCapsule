@@ -115,6 +115,17 @@
 - 任意一次检索都必须能追溯到发起它的 `lifeId` 和 `workspaceId`。
 - M2 阶段不得把生命 A 的私有记忆默认提供给生命 B 使用。
 
+## 客户化交付备注
+
+面向客户交付路线中，记忆不再只按“单生命内部私有记忆”理解，而会正式拆成：
+- [customer-delivery](./customer-delivery.md) 中的 `SharedLifeMemory`
+- [customer-delivery](./customer-delivery.md) 中的 `PrivateLifeMemory`
+
+其中：
+- `SharedLifeMemory` 承接生命本体共享设定
+- `PrivateLifeMemory` 承接 `lifeId + userId` 关系私有记忆
+- 客户化跨端恢复和后台权限判断，默认基于这两个对象的正式主键与生命周期
+
 ## M2 范围
 
 M2 只要求稳定实现以下组合：

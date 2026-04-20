@@ -31,3 +31,4 @@
 
 - 工作空间是多生命交互的产品级承载单元。
 - 会话状态应与持久化工作空间状态分开建模。
+- 面向客户交付路线中，`Workspace` 不再作为跨端恢复和数据隔离的正式主键；正式主键约束改由 [customer-delivery](./customer-delivery.md) 中的 `lifeId / userId / sessionId / channel` 组合承接。
