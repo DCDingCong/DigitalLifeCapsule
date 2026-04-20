@@ -16,7 +16,7 @@ export interface M1LlmStreamResult {
 }
 
 export interface StreamM1LlmChatInput {
-  apiKey: string
+  apiKey?: null | string
   baseUrl: string
   messages: M1LlmChatMessage[]
   model: string
@@ -151,6 +151,14 @@ function appendTailSnapshot(currentTail: string, nextChunk: string, maxLength = 
 export async function streamM1LlmChat(
   input: StreamM1LlmChatInput,
 ): Promise<M1LlmStreamResult> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  }
+
+  if (input.apiKey) {
+    headers.Authorization = `Bearer ${input.apiKey}`
+  }
+
   const response = await fetch(resolveChatCompletionsUrl(input.baseUrl), {
     body: JSON.stringify({
       messages: input.messages,
@@ -158,10 +166,7 @@ export async function streamM1LlmChat(
       stream: true,
       temperature: input.temperature,
     }),
-    headers: {
-      'Authorization': `Bearer ${input.apiKey}`,
-      'Content-Type': 'application/json',
-    },
+    headers,
     method: 'POST',
   })
 

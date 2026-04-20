@@ -94,4 +94,36 @@ describe('life-interpretation', () => {
     expect(result.actionBiases).toContain('hold-boundary')
     expect(result.actionBiases).not.toContain('observe-first')
   })
+
+  it('keeps long-window busy deferrals ahead of generic avoidance when there is no explicit withdrawal signal', () => {
+    const baseline = updateUserInteractionBaseline(
+      createDefaultUserInteractionBaseline('life-busy-deferral'),
+      {
+        now: new Date('2026-04-19T09:00:00.000Z'),
+        replyDelayHours: 16,
+        unreadThenReply: true,
+      },
+    )
+    const result = buildInterpretationResult({
+      baseline,
+      latestText: '这两天一直在开会，忙完再说，先这样，我不是故意晾着你。',
+      lifeId: 'life-busy-deferral',
+    })
+
+    expect(result.topHypotheses[0]?.kind).toBe('busy')
+    expect(result.topHypotheses.map(hypothesis => hypothesis.kind)).toContain('avoidance')
+    expect(result.actionBiases).toContain('wait-softly')
+  })
+
+  it('keeps explicit boundary stop-signals ahead of busy explanations in mixed long-window samples', () => {
+    const result = buildInterpretationResult({
+      latestText: '我在忙，先别追着问这个，晚点再说。',
+      lifeId: 'life-boundary-busy-mixed',
+      recentRelationshipEventTypes: ['withdrawal'],
+    })
+
+    expect(result.topHypotheses[0]?.kind).toBe('boundary-probing')
+    expect(result.topHypotheses.map(hypothesis => hypothesis.kind)).toContain('busy')
+    expect(result.actionBiases).toContain('hold-boundary')
+  })
 })

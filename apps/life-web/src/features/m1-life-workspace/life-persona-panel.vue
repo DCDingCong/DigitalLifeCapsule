@@ -15,7 +15,7 @@ import type {
   LifeVoicePack,
   SpeechProviderCapabilitySummary,
   SpeechVoiceOption,
-} from '../../../../../packages/life-speech/src/index'
+} from '@digital-life-capsule/life-speech'
 import type { SelectedLifeVoiceAssetPackageDetail } from './use-m1-life-workspace-store'
 
 import {

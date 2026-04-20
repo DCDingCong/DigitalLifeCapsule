@@ -140,6 +140,7 @@
 
 说明：
 - 该结构保存 `P6` 最近一次可直接读取的治理摘要。
+- `allowedProactiveTriggers` 表示治理层当前真正放行的主动触发器清单；`boundary / cooldown` 窗口可收紧为空，`repair` 窗口默认只保留低压 `memory-follow-up`。
 - 详细治理变化不堆进 `Life` 主记录，而是进入 append-only 审计层。
 
 ### 人性诠释摘要 `interpretationSummary`

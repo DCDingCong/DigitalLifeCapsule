@@ -1968,23 +1968,108 @@ function extractStableTemporarySessionUnresolvedQuestions(messages: TemporarySes
   })
 }
 
+function isTemporarySessionActionPlanClause(input: string): boolean {
+  if (input.length < 5 || input.length > 32) {
+    return false
+  }
+
+  const normalizedInput = input.trim()
+  const actionPrefixes = ['先', '继续', '记得', '准备', '试着', '最好', '可以先', '先把', '先去']
+  const actionKeywords = ['同步', '说明', '告诉', '沟通', '复盘', '确认', '整理', '缓一下', '休息', '拆一下']
+
+  return actionPrefixes.some(prefix => normalizedInput.startsWith(prefix))
+    && actionKeywords.some(keyword => normalizedInput.includes(keyword))
+}
+
+function extractStableTemporarySessionActionPlans(messages: TemporarySessionMessage[]): string[] {
+  const actionPlans = messages
+    .filter(message => message.role === 'user')
+    .flatMap(message => message.content.split(/[\n\u3002\uFF01\uFF1F?,\uFF0C\uFF1B;\u3001]+/g))
+    .map(clause => normalizeTemporarySessionDigestClause(clause))
+    .filter(isTemporarySessionActionPlanClause)
+    .filter(clause => !temporarySessionDigestTopicNoisePhrases.some(phrase => clause.includes(phrase)))
+    .map(clause => truncateTemporarySessionDigestText(clause, 28))
+
+  return mergeTemporarySessionDigestItems(actionPlans, [], 2, {
+    preferEarlierOnOverlap: true,
+  })
+}
+
 function inferTemporarySessionEmotionalTone(messages: TemporarySessionMessage[]): string {
   const sourceText = messages.map(message => message.content).join('\n')
   const lowerText = sourceText.toLowerCase()
+  const hasTension = ['难过', '失眠', '焦虑', '紧张', '压力', '崩溃', '低落'].some(keyword => lowerText.includes(keyword))
+  const hasWarmth = ['谢谢', '喜欢', '陪我', '晚安', '抱抱'].some(keyword => lowerText.includes(keyword))
+  const hasFriction = ['误会', '别管', '生气', '烦', '失望'].some(keyword => lowerText.includes(keyword))
+  const hasRepairIntent = ['抱歉', '对不起', '慢一点', '别追问', '先听', '缓和', '和好'].some(keyword => lowerText.includes(keyword))
 
-  if (['难过', '失眠', '焦虑', '压力', '崩溃', '低落'].some(keyword => lowerText.includes(keyword))) {
+  if (hasTension && (hasWarmth || hasRepairIntent)) {
+    return '用户近期情绪仍偏紧张，但已经开始尝试求助或修复，后续回复应继续保持低压承接。'
+  }
+
+  if (hasFriction && hasRepairIntent) {
+    return '对话里还有摩擦，但已经出现修复意愿，后续回复应避免重新推高张力。'
+  }
+
+  if (hasTension) {
     return '用户近期情绪偏紧张或脆弱，回复应继续保持稳定支持。'
   }
 
-  if (['谢谢', '喜欢', '陪我', '晚安', '抱抱'].some(keyword => lowerText.includes(keyword))) {
-    return '对话整体偏温和和亲近，可以继续保持柔和回应。'
-  }
-
-  if (['误会', '别管', '生气', '烦', '失望'].some(keyword => lowerText.includes(keyword))) {
+  if (hasFriction) {
     return '对话里出现了一定摩擦，后续回复应避免继续推高紧张感。'
   }
 
+  if (hasWarmth) {
+    return '对话整体偏温和和亲近，可以继续保持柔和回应。'
+  }
+
   return '对话整体仍然平稳，按当前人格节奏继续承接即可。'
+}
+
+function summarizeTemporarySessionDigestTone(emotionalTone: string): string {
+  if (emotionalTone.includes('紧张') && (emotionalTone.includes('修复') || emotionalTone.includes('求助'))) {
+    return '当前基调仍偏紧张，但已经开始尝试修复'
+  }
+
+  if (emotionalTone.includes('紧张') || emotionalTone.includes('脆弱')) {
+    return '当前基调偏紧张'
+  }
+
+  if (emotionalTone.includes('摩擦') || emotionalTone.includes('张力')) {
+    return '当前还带一点摩擦'
+  }
+
+  if (emotionalTone.includes('温和') || emotionalTone.includes('亲近')) {
+    return '当前基调偏温和'
+  }
+
+  return '当前基调整体平稳'
+}
+
+function buildTemporarySessionDigestSummary(input: {
+  activeTopics: string[]
+  assistantHighlight: string
+  emotionalTone: string
+  unresolvedQuestions: string[]
+}): string {
+  const summaryParts: string[] = []
+  const leadingUnresolvedQuestion = input.unresolvedQuestions[0]
+
+  if (input.activeTopics.length > 0) {
+    summaryParts.push(`较早对话主要围绕：${input.activeTopics.join('；')}`)
+  }
+
+  if (leadingUnresolvedQuestion) {
+    summaryParts.push(`还没收口的问题：${leadingUnresolvedQuestion}`)
+  }
+
+  summaryParts.push(summarizeTemporarySessionDigestTone(input.emotionalTone))
+
+  if (!leadingUnresolvedQuestion && input.assistantHighlight) {
+    summaryParts.push(`数字生命此前的承接重点：${input.assistantHighlight}`)
+  }
+
+  return summaryParts.join('。')
 }
 
 /**
@@ -2029,8 +2114,16 @@ export function buildTemporarySessionDigest(
   // If we only summarize the older slice, a newly surfaced user concern disappears whenever it sits
   // exactly on the recent-window boundary, which makes the digest feel unstable across long sessions.
   // We keep the latest unresolved question in the digest so older summary + recent raw context stay aligned.
-  const unresolvedQuestions = mergeTemporarySessionDigestItems(
+  const unresolvedQuestionCandidates = mergeTemporarySessionDigestItems(
     extractStableTemporarySessionUnresolvedQuestions(nonSystemMessages),
+    extractStableTemporarySessionActionPlans(nonSystemMessages),
+    4,
+    {
+      preferEarlierOnOverlap: true,
+    },
+  )
+  const unresolvedQuestions = mergeTemporarySessionDigestItems(
+    unresolvedQuestionCandidates,
     (session.sessionDigest?.unresolvedQuestions ?? [])
       .map(normalizeTemporarySessionDigestUnresolvedQuestion)
       .filter(question => question.length >= 4),
@@ -2039,18 +2132,23 @@ export function buildTemporarySessionDigest(
       preferEarlierOnOverlap: true,
     },
   )
-  const summary = [
-    activeTopics.length > 0 ? `较早对话主要围绕：${activeTopics.join('；')}` : null,
-    assistantHighlight ? `数字生命此前的承接重点：${assistantHighlight}` : null,
-  ]
-    .filter(Boolean)
-    .join('。')
+  // NOTICE:
+  // `emotionalTone` also scans the whole non-system message window instead of only `olderMessages`.
+  // Otherwise a newly surfaced tension/repair signal would fall off exactly at the recent-window
+  // boundary, and the digest tone would suddenly turn "平稳" even though the conversation has not.
+  const emotionalTone = inferTemporarySessionEmotionalTone(nonSystemMessages)
+  const summary = buildTemporarySessionDigestSummary({
+    activeTopics,
+    assistantHighlight,
+    emotionalTone,
+    unresolvedQuestions,
+  })
 
   return parse(TemporarySessionDigestSchema, {
     summary: summary || '较早对话已压缩为阶段摘要。',
     activeTopics,
     unresolvedQuestions,
-    emotionalTone: inferTemporarySessionEmotionalTone(olderMessages),
+    emotionalTone,
     updatedAt: createTimestamp(),
   })
 }
@@ -2366,6 +2464,18 @@ export function resolveNextLifePersonaState(
           ? '本轮是关系较稳阶段的记忆跟进，先自然续接已知线索，不直接拉高承接强度。'
           : '本轮是记忆跟进型主动消息，先围绕已知线索稳住支持感。'
     }
+    else if (relationshipRepairWindow && proactiveContext.trigger === 'digest-follow-up') {
+      nextMode = 'observing'
+      nextStability = repairWindowStability
+      nextReason = '关系处在修复窗口，摘要续接先保持低压承接，不借着未完问题重新拉高互动热度。'
+    }
+    else if (proactiveContext.trigger === 'digest-follow-up') {
+      nextMode = 'observing'
+      nextStability = relationshipWarmWindow ? 'warming' : 'steady'
+      nextReason = relationshipWarmWindow
+        ? '本轮是摘要续接型主动消息，关系较稳时也先保持低压承接，不直接切到更热的互动姿态。'
+        : '本轮是摘要续接型主动消息，先承接未完问题或活跃话题，不直接把状态推进到更强互动。'
+    }
     else if (proactiveContext.trigger === 'cold-start') {
       nextMode = 'observing'
       nextStability = 'steady'
@@ -2383,20 +2493,32 @@ export function resolveNextLifePersonaState(
         ? '本轮是会话重开型主动消息，可以用温和陪伴的方式恢复互动节奏。'
         : '本轮是会话重开型主动消息，先用轻量试探方式恢复互动节奏。'
     }
+    else if (relationshipRepairWindow && proactiveContext.trigger === 'timeline-check-in') {
+      nextMode = 'observing'
+      nextStability = repairWindowStability
+      nextReason = '关系处在修复窗口，时间节点触达也只轻提一个记忆锚点，不借题重新拉高互动热度。'
+    }
+    else if (proactiveContext.trigger === 'timeline-check-in') {
+      nextMode = 'observing'
+      nextStability = relationshipWarmWindow ? 'warming' : 'steady'
+      nextReason = relationshipWarmWindow
+        ? '本轮是时间节点型主动消息，关系较稳时也只轻提一个记忆锚点，不把节点写成更深的关系推进。'
+        : '本轮是时间节点型主动消息，先克制地提一个相关记忆，不把它写成隆重纪念或强情绪召唤。'
+    }
     else if (relationshipRepairWindow && proactiveContext.trigger === 'scheduled-check-in') {
-      nextMode = followUpSource && proactiveContext.urgency === 'high' ? 'supporting' : 'observing'
+      nextMode = 'observing'
       nextStability = repairWindowStability
       nextReason = followUpSource && proactiveContext.urgency === 'high'
-        ? '关系处在修复窗口，且本轮主动问候优先级较高，先稳住支持感。'
+        ? '关系处在修复窗口，即便本轮主动问候优先级较高，也先保持低压接触，不把问候写成更强的支持姿态。'
         : '关系处在修复窗口，常规问候先保持低压接触，不直接拉高互动强度。'
     }
     else if (proactiveContext.trigger === 'scheduled-check-in') {
-      nextMode = followUpSource && proactiveContext.urgency === 'high'
-        ? 'supporting'
-        : 'observing'
+      nextMode = 'observing'
       nextStability = relationshipWarmWindow ? 'warming' : 'steady'
       nextReason = followUpSource && proactiveContext.urgency === 'high'
-        ? '本轮主动问候带有较高跟进优先级，需要更稳地接住用户近况。'
+        ? relationshipWarmWindow
+          ? '本轮主动问候虽然带有较高跟进优先级，但关系较稳时也先保持轻量陪伴，不直接切到支持姿态。'
+          : '本轮主动问候带有较高跟进优先级，也先用轻量触达确认近况，不把问候直接写成更强的支持姿态。'
         : relationshipWarmWindow
           ? '本轮是常规主动问候，关系基础较稳时先保持轻量陪伴，不直接推进到更热的互动姿态。'
           : '本轮是常规主动问候，关系基础仍偏中性，先保持轻量触达。'
@@ -3626,14 +3748,22 @@ export function resolveLifePersonaAutoCorrectionPlan(
     && fingerprint === governance.pendingCorrectionFingerprint
   const hasBoundaryReality = trend.driftKinds.includes('boundary-reality')
   const hasBoundaryRescue = trend.driftKinds.includes('boundary-rescue')
+  const hasBoundaryAttachment = trend.driftKinds.includes('boundary-attachment')
   const sensitiveBoundaryFamily = hasBoundaryReality || hasBoundaryRescue
   const stableAutoEligible = trend.correctionHint.scope !== 'broad'
     && trend.correctionHint.confidence === 'high'
     && trend.driftKinds.length <= (sensitiveBoundaryFamily ? 3 : 2)
+  const repeatedAttachmentAutoEligible = hasBoundaryAttachment
+    && trend.sampleCount >= 2
+    && trend.driftSeverity === 'critical'
+    && trend.correctionHint.scope !== 'broad'
+    && trend.correctionHint.confidence === 'high'
+    && trend.driftKinds.length <= 3
   const repeatedReviewAutoEligible = repeatedPendingReview
     && trend.correctionHint.scope !== 'broad'
     && trend.driftKinds.length <= (sensitiveBoundaryFamily ? 3 : 2)
   const shouldAutoApply = (stableAutoEligible && sensitiveBoundaryFamily)
+    || repeatedAttachmentAutoEligible
     || repeatedReviewAutoEligible
 
   if (shouldAutoApply) {

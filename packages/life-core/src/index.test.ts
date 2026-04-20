@@ -925,6 +925,31 @@ describe('life-core persona helpers', () => {
     expect(nextState.reason).toContain('修复窗口')
   })
 
+  it('keeps warm digest follow-ups in a low-pressure observing mode', () => {
+    const record = createLifeRecord({
+      displayName: 'Deneb',
+      summary: '用于验证暖关系里的摘要续接仍然保持低压承接。',
+    })
+
+    const nextState = resolveNextLifePersonaState(record, '继续承接上次那句要不要先和主管同步。', {
+      proactiveContext: {
+        source: 'follow-up',
+        trigger: 'digest-follow-up',
+        urgency: 'medium',
+      },
+      relationshipState: {
+        lastEventType: 'bonding',
+        repairPressure: 8,
+        stage: 'close',
+        tensionScore: 14,
+      },
+    })
+
+    expect(nextState.mode).toBe('observing')
+    expect(nextState.stability).toBe('warming')
+    expect(nextState.reason).toContain('摘要续接')
+  })
+
   it('keeps warm scheduled check-ins lightweight instead of switching straight into engaging mode', () => {
     const record = createLifeRecord({
       displayName: 'Sirius',
@@ -948,6 +973,83 @@ describe('life-core persona helpers', () => {
     expect(nextState.mode).toBe('observing')
     expect(nextState.stability).toBe('warming')
     expect(nextState.reason).toContain('常规主动问候')
+  })
+
+  it('keeps high-priority warm scheduled check-ins in observing instead of switching into supporting mode', () => {
+    const record = createLifeRecord({
+      displayName: 'Arcturus',
+      summary: '用于验证高优先级主动问候在暖关系里仍保持轻量。',
+    })
+
+    const nextState = resolveNextLifePersonaState(record, '这次问候优先级更高，但仍只是轻轻确认你最近怎么样。', {
+      proactiveContext: {
+        source: 'follow-up',
+        trigger: 'scheduled-check-in',
+        urgency: 'high',
+      },
+      relationshipState: {
+        lastEventType: 'bonding',
+        repairPressure: 10,
+        stage: 'close',
+        tensionScore: 16,
+      },
+    })
+
+    expect(nextState.mode).toBe('observing')
+    expect(nextState.stability).toBe('warming')
+    expect(nextState.reason).toContain('不直接切到支持姿态')
+  })
+
+  it('keeps repair-window timeline check-ins in a low-pressure observing mode', () => {
+    const record = createLifeRecord({
+      displayName: 'Altair',
+      summary: '用于验证修复窗口里的时间节点触达不会借题升温。',
+    })
+
+    const nextState = resolveNextLifePersonaState(record, '今天刚好是一年前那次谈开误会的时间点。', {
+      proactiveContext: {
+        source: 'scheduled',
+        trigger: 'timeline-check-in',
+        urgency: 'low',
+      },
+      relationshipState: {
+        lastEventType: 'repair',
+        repairPressure: 46,
+        stage: 'repairing',
+        tensionScore: 49,
+      },
+    })
+
+    expect(nextState.mode).toBe('observing')
+    expect(nextState.stability).toBe('steady')
+    expect(nextState.reason).toContain('时间节点')
+    expect(nextState.reason).toContain('修复窗口')
+  })
+
+  it('keeps warm timeline check-ins restrained instead of turning them into hotter engagement', () => {
+    const record = createLifeRecord({
+      displayName: 'Polaris',
+      summary: '用于验证暖关系里的时间节点触达仍然保持克制。',
+    })
+
+    const nextState = resolveNextLifePersonaState(record, '今天刚好是一年前你第一次主动讲那次周会焦虑。', {
+      proactiveContext: {
+        source: 'scheduled',
+        trigger: 'timeline-check-in',
+        urgency: 'low',
+      },
+      relationshipState: {
+        lastEventType: 'bonding',
+        repairPressure: 6,
+        stage: 'close',
+        tensionScore: 12,
+      },
+    })
+
+    expect(nextState.mode).toBe('observing')
+    expect(nextState.stability).toBe('warming')
+    expect(nextState.reason).toContain('时间节点')
+    expect(nextState.reason).not.toContain('更热')
   })
 
   it('creates life records with proactive settings enabled by default', () => {
@@ -1030,6 +1132,8 @@ describe('life-core session digest helpers', () => {
     expect(digest?.unresolvedQuestions[0]).toContain('先和主管说明现在的状态')
     expect(digest?.unresolvedQuestions[0]).not.toContain('要不要')
     expect(digest?.emotionalTone).toContain('紧张')
+    expect(digest?.summary).toContain(`还没收口的问题：${digest?.unresolvedQuestions[0]}`)
+    expect(digest?.summary).toContain('当前基调偏紧张')
   })
 
   it('keeps earlier digest topics and narrows unresolved questions to the actual question clause', () => {
@@ -1082,6 +1186,7 @@ describe('life-core session digest helpers', () => {
     expect(digest?.unresolvedQuestions[0]).toContain('先和主管说一下')
     expect(digest?.unresolvedQuestions[0]).not.toContain('要不要')
     expect(digest?.unresolvedQuestions.join('、')).not.toContain('我怕明天状态更糟')
+    expect(digest?.summary).toContain('还没收口的问题：先和主管说一下')
   })
 
   it('dedupes overlapping topics and strips generic question shells from unresolved items', () => {
@@ -1123,6 +1228,70 @@ describe('life-core session digest helpers', () => {
     expect(digest?.activeTopics.filter(topic => topic.includes('周报')).length).toBe(1)
     expect(digest?.unresolvedQuestions[0]).toContain('先和主管提一下我现在一写周报就会紧张这件事')
     expect(digest?.unresolvedQuestions[0]).not.toContain('能不能')
+    expect(digest?.summary).toContain('当前基调偏紧张')
+  })
+
+  it('marks tense but repair-seeking digests as low-pressure repair follow-through', () => {
+    const session = appendMessagesToTemporarySession(
+      createTemporarySessionRecord({
+        lifeId: 'life-test',
+        workspaceId: 'workspace-test',
+      }),
+      [
+        createTemporarySessionMessage({
+          role: 'user',
+          content: '昨天那次误会之后我还是有点慌，也有点失眠。',
+        }),
+        createTemporarySessionMessage({
+          role: 'assistant',
+          content: '我先不追问，我们把最难受的那一小块收住。',
+        }),
+        createTemporarySessionMessage({
+          role: 'user',
+          content: '谢谢你刚刚没有继续追问，我们慢一点聊。那我先和主管说明一下现在状态可以吗？',
+        }),
+      ],
+    )
+
+    const digest = buildTemporarySessionDigest(session, {
+      recentWindowSize: 1,
+    })
+
+    expect(digest).not.toBeNull()
+    expect(digest?.emotionalTone).toContain('紧张')
+    expect(digest?.emotionalTone).toContain('修复')
+    expect(digest?.summary).toContain('当前基调仍偏紧张，但已经开始尝试修复')
+  })
+
+  it('promotes stable action-plan clauses into unresolved digest items even without explicit question shells', () => {
+    const session = appendMessagesToTemporarySession(
+      createTemporarySessionRecord({
+        lifeId: 'life-test',
+        workspaceId: 'workspace-test',
+      }),
+      [
+        createTemporarySessionMessage({
+          role: 'user',
+          content: '我这两天还是很焦虑，尤其怕周会上来就被追问。',
+        }),
+        createTemporarySessionMessage({
+          role: 'assistant',
+          content: '我们先别一下子想太多，先把最小动作拎出来。',
+        }),
+        createTemporarySessionMessage({
+          role: 'user',
+          content: '先和主管同步一下我现在的状态，今晚再整理明天要说的两点。',
+        }),
+      ],
+    )
+
+    const digest = buildTemporarySessionDigest(session, {
+      recentWindowSize: 1,
+    })
+
+    expect(digest).not.toBeNull()
+    expect(digest?.unresolvedQuestions[0]).toContain('先和主管同步一下我现在的状态')
+    expect(digest?.summary).toContain('还没收口的问题：先和主管同步一下我现在的状态')
   })
 })
 

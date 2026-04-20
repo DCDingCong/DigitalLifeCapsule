@@ -52,6 +52,10 @@ function buildRandomnessSeed(input: ResolveLifePresentationPolicyInput): string 
   ].join(':')
 }
 
+function isWarmRelationshipStage(stage: null | string | undefined) {
+  return stage === 'bonding' || stage === 'close'
+}
+
 export function resolveLifePresentationPolicy(
   input: ResolveLifePresentationPolicyInput,
 ): LifePresentationPolicy {
@@ -59,31 +63,41 @@ export function resolveLifePresentationPolicy(
   const interpretationSummary = input.interpretationSummary ?? input.life.interpretationSummary
   const relationshipStage = input.relationshipState?.stage ?? 'stranger'
   const topHypothesisKinds = interpretationSummary?.topHypothesisKinds ?? []
-
-  const pacingMode: LifePresentationPolicy['pacingMode'] = interactionGovernance?.bufferMode === 'repair'
+  const guardedWindow = interactionGovernance?.bufferMode === 'boundary'
+    || interactionGovernance?.bufferMode === 'cooldown'
+  const repairWindow = interactionGovernance?.bufferMode === 'repair'
     || relationshipStage === 'repairing'
-    ? 'repair-soft'
-    : interactionGovernance?.bufferMode === 'boundary'
-      || interactionGovernance?.bufferMode === 'cooldown'
-      ? 'hesitant'
-      : input.task?.trigger === 'cold-start' || input.task?.trigger === 'timeline-check-in'
-        ? 'light-delay'
-        : 'steady'
+  const warmRelationship = isWarmRelationshipStage(relationshipStage)
+  const holdIntimacy = interactionGovernance?.intimacyCap === 'hold'
+  const slowIntimacy = interactionGovernance?.intimacyCap === 'slow'
+  const timelineCheckIn = input.task?.trigger === 'timeline-check-in'
 
-  const callbackMode: LifePresentationPolicy['callbackMode'] = input.task?.trigger === 'timeline-check-in'
-    ? 'anchored'
-    : input.task?.trigger === 'memory-follow-up' || input.task?.trigger === 'digest-follow-up'
-      ? 'light'
-      : interactionGovernance?.bufferMode === 'boundary'
-        ? 'none'
-        : 'light'
+  const pacingMode: LifePresentationPolicy['pacingMode'] = repairWindow
+    ? 'repair-soft'
+    : guardedWindow
+      ? 'hesitant'
+      : input.task?.trigger === 'cold-start'
+        ? 'light-delay'
+        : timelineCheckIn
+          ? warmRelationship ? 'steady' : 'light-delay'
+          : 'steady'
+
+  const callbackMode: LifePresentationPolicy['callbackMode'] = guardedWindow
+    ? 'none'
+    : timelineCheckIn
+      ? repairWindow
+        ? 'light'
+        : 'anchored'
+      : 'light'
 
   const expressionDistance: LifePresentationPolicy['expressionDistance'] = topHypothesisKinds.includes('boundary-probing')
-    || interactionGovernance?.intimacyCap === 'hold'
+    || holdIntimacy
     ? 'implicit'
-    : relationshipStage === 'close' || relationshipStage === 'bonding'
-      ? 'direct'
-      : 'softened'
+    : repairWindow || slowIntimacy
+      ? 'softened'
+      : warmRelationship && callbackMode === 'anchored'
+        ? 'direct'
+        : 'softened'
 
   const imperfectionBudget: LifePresentationPolicy['imperfectionBudget'] = pacingMode === 'repair-soft'
     ? 'medium'
@@ -216,6 +230,17 @@ export function splitAssistantReplyWithPresentationPolicy(
   if (policy.pacingMode === 'hesitant' || policy.pacingMode === 'light-delay') {
     const compactContent = normalizedSlices.map(slice => slice.content).join(' ').trim()
     const splitIndex = compactContent.search(/[，。！？]/)
+
+    if (policy.expressionDistance === 'implicit' || policy.callbackMode === 'none') {
+      if (splitIndex <= 0) {
+        return normalizedSlices.slice(0, 1)
+      }
+
+      return [{
+        content: compactContent.slice(0, splitIndex + 1).trim(),
+        sliceType: 'reflection' as const,
+      }].filter(slice => slice.content.length > 0)
+    }
 
     if (splitIndex <= 0 || splitIndex >= compactContent.length - 1) {
       return normalizedSlices.slice(0, 1)

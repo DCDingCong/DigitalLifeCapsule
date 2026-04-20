@@ -305,6 +305,14 @@ export async function generateLifeDraftFromConcept(concept: string): Promise<Lif
   }
 
   const config = readM1ModelConfig()
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  }
+
+  if (config.apiKey) {
+    headers.Authorization = `Bearer ${config.apiKey}`
+  }
+
   const response = await fetch(resolveChatCompletionsUrl(config.baseUrl), {
     body: JSON.stringify({
       messages: buildLifeDraftMessages(trimmedConcept),
@@ -312,10 +320,7 @@ export async function generateLifeDraftFromConcept(concept: string): Promise<Lif
       stream: false,
       temperature: 0.35,
     }),
-    headers: {
-      'Authorization': `Bearer ${config.apiKey}`,
-      'Content-Type': 'application/json',
-    },
+    headers,
     method: 'POST',
   })
 

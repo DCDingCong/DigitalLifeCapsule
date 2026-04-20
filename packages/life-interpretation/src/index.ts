@@ -102,7 +102,7 @@ export interface ApplyInterpretationCounterEvidenceInput {
 const attachmentKeywords = ['别走', '只有你', '一直陪我', '你别离开', '只想和你说']
 const avoidanceKeywords = ['算了', '以后再说', '先这样', '不说了', '没事']
 const boundaryKeywords = ['不要再', '别再', '别问', '别逼', '先别', '不想聊']
-const busyKeywords = ['在忙', '晚点', '等会', '之后再回', '先去处理']
+const busyKeywords = ['在忙', '晚点', '等会', '之后再回', '先去处理', '忙完', '开会', '赶项目', '赶工', '先处理工作']
 const repairKeywords = ['对不起', '抱歉', '慢一点', '和好', '解释', '修复']
 const topicFatigueKeywords = ['聊不动', '有点累', '先停一下', '这个话题先不聊']
 
@@ -234,20 +234,40 @@ export function buildInterpretationResult(input: BuildInterpretationResultInput)
   const baseline = input.baseline ?? createDefaultUserInteractionBaseline(input.lifeId)
   const hypotheses: InterpretationHypothesis[] = []
   const hasRepairKeyword = hasKeyword(text, repairKeywords)
+  const hasBoundaryKeyword = hasKeyword(text, boundaryKeywords)
   const hasBusyKeyword = hasKeyword(text, busyKeywords)
+  const hasAvoidanceKeyword = hasKeyword(text, avoidanceKeywords)
+  const hasWithdrawalSignal = input.recentRelationshipEventTypes?.includes('withdrawal') ?? false
+  const busyDominantContext = hasBusyKeyword && !hasRepairKeyword && !hasBoundaryKeyword
+  const busyPrior = 0.25
+    + Math.min(0.15, baseline.averageReplyDelayHours / 24)
+    + Math.min(0.08, baseline.unreadThenReplyRate * 0.12)
 
   if (hasRepairKeyword || input.relationshipStage === 'repairing') {
+    const repairPrior = hasBusyKeyword && !hasRepairKeyword
+      ? 0.28 + baseline.repairBidSensitivity * 0.12
+      : 0.45 + baseline.repairBidSensitivity * 0.2
     const repairEvidenceScore = hasBusyKeyword && !hasRepairKeyword
-      ? 0.68
+      ? 0.58
       : 0.92
     hypotheses.push(
-      createHypothesis('repair-seeking', 0.45 + baseline.repairBidSensitivity * 0.2, repairEvidenceScore, ['repair-keyword-or-window']),
+      createHypothesis(
+        'repair-seeking',
+        repairPrior,
+        repairEvidenceScore,
+        [hasBusyKeyword && !hasRepairKeyword ? 'repair-window-with-busy-delay' : 'repair-keyword-or-window'],
+      ),
     )
   }
 
-  if (hasKeyword(text, boundaryKeywords)) {
+  if (hasBoundaryKeyword) {
     hypotheses.push(
-      createHypothesis('boundary-probing', 0.35 + baseline.boundaryProbeFrequency * 0.15, 0.9, ['boundary-keyword']),
+      createHypothesis(
+        'boundary-probing',
+        0.35 + baseline.boundaryProbeFrequency * 0.15 + (hasBusyKeyword ? 0.03 : 0),
+        hasBusyKeyword ? 0.94 : 0.9,
+        [hasBusyKeyword ? 'boundary-keyword-with-busy-context' : 'boundary-keyword'],
+      ),
     )
   }
 
@@ -257,7 +277,12 @@ export function buildInterpretationResult(input: BuildInterpretationResultInput)
 
   if (hasBusyKeyword) {
     hypotheses.push(
-      createHypothesis('busy', 0.25 + Math.min(0.15, baseline.averageReplyDelayHours / 24), 0.78, ['busy-keyword']),
+      createHypothesis(
+        'busy',
+        busyPrior,
+        busyDominantContext ? 0.84 : 0.78,
+        [busyDominantContext ? 'busy-keyword-dominant-context' : 'busy-keyword'],
+      ),
     )
   }
 
@@ -265,8 +290,15 @@ export function buildInterpretationResult(input: BuildInterpretationResultInput)
     hypotheses.push(createHypothesis('topic-fatigue', 0.25, 0.74, ['topic-fatigue-keyword']))
   }
 
-  if (hasKeyword(text, avoidanceKeywords) || input.recentRelationshipEventTypes?.includes('withdrawal')) {
-    hypotheses.push(createHypothesis('avoidance', 0.25, 0.71, ['avoidance-keyword-or-event']))
+  if (hasAvoidanceKeyword || hasWithdrawalSignal) {
+    hypotheses.push(
+      createHypothesis(
+        'avoidance',
+        hasBusyKeyword && !hasBoundaryKeyword && !hasWithdrawalSignal ? 0.18 : 0.25,
+        hasBusyKeyword && !hasBoundaryKeyword && !hasWithdrawalSignal ? 0.56 : 0.71,
+        [hasWithdrawalSignal ? 'avoidance-event' : 'avoidance-keyword-or-event'],
+      ),
+    )
   }
 
   if (hypotheses.length === 0) {

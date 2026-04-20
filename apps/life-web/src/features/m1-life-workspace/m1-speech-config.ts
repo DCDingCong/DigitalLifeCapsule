@@ -4,11 +4,11 @@ import type {
   SpeechProviderConfig,
   SpeechVoiceDiscoveryResult,
   SpeechVoiceOption,
-} from '../../../../../packages/life-speech/src/index'
+} from '@digital-life-capsule/life-speech'
 
 import {
   listDefaultSpeechVoiceOptions,
-} from '../../../../../packages/life-speech/src/index'
+} from '@digital-life-capsule/life-speech'
 
 type SpeechVoiceDiscoveryItem = Partial<SpeechVoiceOption> & {
   id?: string

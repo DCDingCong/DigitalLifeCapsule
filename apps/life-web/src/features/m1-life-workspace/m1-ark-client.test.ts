@@ -18,6 +18,7 @@ vi.mock('./m1-model-config', () => ({
     baseUrl: 'https://example.test/v1',
     model: 'test-model',
     temperature: 0.7,
+    transport: 'direct',
   }),
 }))
 

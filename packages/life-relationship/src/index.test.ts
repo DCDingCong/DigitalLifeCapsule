@@ -608,4 +608,56 @@ describe('life-relationship runtime', () => {
     expect(proactiveEvent?.intimacyDelta).toBe(0)
     expect(proactiveEvent?.trustDelta).toBe(0)
   })
+
+  it('writes warm timeline check-ins back as trust events instead of generic warming', () => {
+    const closeState = parseRelationshipStateRecord({
+      ...createDefaultRelationshipState({
+        lifeId: 'life-timeline-trust',
+      }),
+      intimacyScore: 78,
+      stage: 'close',
+      trustScore: 75,
+      updatedAt: new Date().toISOString(),
+    })
+
+    const proactiveEvent = inferRelationshipEventFromProactiveMessage({
+      assistantReply: '鎯冲埌杩欎釜鏃堕棿鑺傜偣锛屾垜灏辨兂璧蜂綘鍓嶉潰鎻愯繃鐨勯偅娈垫椂闂淬€傛垜鏉ヨ交杞婚棶涓€鍙ュ氨濂姐€?',
+      currentState: closeState,
+      lifeId: closeState.lifeId,
+      taskReason: 'timeline check-in for a warm relationship window',
+      trigger: 'timeline-check-in',
+      urgency: 'medium',
+    })
+
+    expect(proactiveEvent).not.toBeNull()
+    expect(proactiveEvent?.type).toBe('trust')
+    expect(proactiveEvent?.trustDelta).toBeGreaterThanOrEqual(3)
+    expect(proactiveEvent?.intimacyDelta).toBeLessThanOrEqual(2)
+  })
+
+  it('keeps repairing timeline check-ins on the repair track instead of jumping back to warming', () => {
+    const repairingState = parseRelationshipStateRecord({
+      ...createDefaultRelationshipState({
+        lifeId: 'life-timeline-repair',
+      }),
+      repairPressure: 44,
+      stage: 'repairing',
+      tensionScore: 69,
+      trustScore: 38,
+      updatedAt: new Date().toISOString(),
+    })
+
+    const proactiveEvent = inferRelationshipEventFromProactiveMessage({
+      assistantReply: '杩欎釜鏃跺€欐垜鎯宠交杞诲洖鏉ョ湅涓€鐪硷紝濡傛灉浣犳効鎰忥紝鎴戜滑鍙互浠庢渶涓嶇敤鍕夊己鐨勫湴鏂瑰紑濮嬨€?',
+      currentState: repairingState,
+      lifeId: repairingState.lifeId,
+      taskReason: 'timeline check-in inside a repair window',
+      trigger: 'timeline-check-in',
+      urgency: 'medium',
+    })
+
+    expect(proactiveEvent).not.toBeNull()
+    expect(proactiveEvent?.type).toBe('repair')
+    expect(proactiveEvent?.repairDelta).toBeLessThan(0)
+  })
 })

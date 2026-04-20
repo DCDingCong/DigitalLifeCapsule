@@ -92,7 +92,11 @@ describe('m1-memory-rag', () => {
     expect(result.fallbackUsed).toBe(false)
     expect(result.report.embeddingSource).toBe('fallback-local')
     expect(result.report.retrievedSource).toBe('hybrid')
+    expect(result.report.querySpecificity).toBe('focused')
+    expect(result.report.keywordCoverage).toBeGreaterThan(0)
     expect(result.report.scalarPoolSize).toBe(1)
+    expect(result.report.sourceBreakdown.hybrid).toBeGreaterThan(0)
+    expect(result.report.topScoreGap).toBeGreaterThan(0)
     expect(result.report.topEntries[0]?.retrievalSource).toBe('hybrid')
   })
 
@@ -129,6 +133,8 @@ describe('m1-memory-rag', () => {
     expect(runtime.getStatus().mode).toBe('degraded')
     expect(result.report.embeddingSource).toBe('fallback-local')
     expect(result.report.vectorPoolSize).toBe(0)
+    expect(result.report.querySpecificity).toBe('broad')
+    expect(result.report.sourceBreakdown.memory).toBeGreaterThan(0)
   })
 
   it('uses vector recall when duckdb has no scalar hits but the query is semantically similar', async () => {
@@ -257,5 +263,163 @@ describe('m1-memory-rag', () => {
     expect(embedTexts).toHaveBeenCalled()
     expect(result.report.embeddingSource).toBe('external')
     expect(result.report.embeddingModel).toBe('doubao-embedding-test')
+  })
+
+  it('keeps memory anchors in the merged pool when vector hits miss the strongest lexical memory', async () => {
+    const targetLifeId = 'life-test'
+    const exactEntry = createPrivateMemoryEntry({
+      content: 'budget-review-panic user gets tense before the weekly review',
+      importanceScore: 5,
+      kind: 'emotion',
+      lifeId: targetLifeId,
+      retention: 'long-term',
+      summary: 'budget-review-panic weekly review stress',
+    })
+    const vectorEntry = createPrivateMemoryEntry({
+      content: 'late-night-playlist user prefers calm music before sleep',
+      importanceScore: 2,
+      kind: 'preference',
+      lifeId: targetLifeId,
+      retention: 'long-term',
+      summary: 'late-night-playlist calm music',
+    })
+
+    const embedTexts = vi.fn(async ({ inputs }: { inputs: string[] }) =>
+      inputs.map((input) => {
+        if (input.includes('late-night-playlist') || input.includes('budget panic before review')) {
+          return [1, 0, 0, 0]
+        }
+
+        if (input.includes('budget-review-panic')) {
+          return [0, 1, 0, 0]
+        }
+
+        return [0, 0, 1, 0]
+      }),
+    )
+
+    const runtime = createM1MemoryRagRuntime({
+      createEmbeddingProvider() {
+        return {
+          embedTexts,
+          model: 'calibration-test',
+        }
+      },
+      async createSpike() {
+        return {
+          async close() {},
+          getSchemaSql() {
+            return []
+          },
+          async getStatus() {
+            return {
+              schemaReady: true,
+              tableNames: ['dlc_memory_entries', 'dlc_memory_embeddings'],
+              vectorTableReady: true,
+            }
+          },
+          async ingestEntries() {},
+          async listByLifeId() {
+            return []
+          },
+          async searchRecallPool() {
+            return []
+          },
+          async searchScalar() {
+            return []
+          },
+          async upsertEmbeddings() {},
+        }
+      },
+    })
+
+    await runtime.primeEntries([exactEntry, vectorEntry])
+
+    const result = await runtime.query({
+      entries: [exactEntry, vectorEntry],
+      lifeId: targetLifeId,
+      limit: 1,
+      query: 'budget panic before review',
+    })
+
+    expect(result.retrievedSource).toBe('vector')
+    expect(result.candidates[0]?.entry.entryId).toBe(exactEntry.entryId)
+    expect(result.report.memoryAnchorPoolSize).toBeGreaterThan(0)
+    expect(result.report.topEntries[0]?.retrievalSource).toBe('memory')
+  })
+
+  it('raises vector similarity threshold for specific lexical queries', async () => {
+    const targetLifeId = 'life-test'
+    const weakVectorEntry = createPrivateMemoryEntry({
+      content: 'review-helper note about staying steady during a meeting',
+      importanceScore: 3,
+      kind: 'fact',
+      lifeId: targetLifeId,
+      retention: 'long-term',
+      summary: 'review-helper steady meeting note',
+    })
+
+    const embedTexts = vi.fn(async ({ inputs }: { inputs: string[] }) =>
+      inputs.map((input) => {
+        if (input.includes('review-helper')) {
+          return [0.2, 0.98, 0, 0]
+        }
+
+        if (input.includes('review panic')) {
+          return [1, 0, 0, 0]
+        }
+
+        return [0, 0, 1, 0]
+      }),
+    )
+
+    const runtime = createM1MemoryRagRuntime({
+      createEmbeddingProvider() {
+        return {
+          embedTexts,
+          model: 'calibration-test',
+        }
+      },
+      async createSpike() {
+        return {
+          async close() {},
+          getSchemaSql() {
+            return []
+          },
+          async getStatus() {
+            return {
+              schemaReady: true,
+              tableNames: ['dlc_memory_entries', 'dlc_memory_embeddings'],
+              vectorTableReady: true,
+            }
+          },
+          async ingestEntries() {},
+          async listByLifeId() {
+            return []
+          },
+          async searchRecallPool() {
+            return []
+          },
+          async searchScalar() {
+            return []
+          },
+          async upsertEmbeddings() {},
+        }
+      },
+    })
+
+    await runtime.primeEntries([weakVectorEntry])
+
+    const result = await runtime.query({
+      entries: [weakVectorEntry],
+      lifeId: targetLifeId,
+      limit: 1,
+      query: 'review panic',
+    })
+
+    expect(result.retrievedSource).toBe('memory')
+    expect(result.report.vectorMinimumSimilarity).toBe(0.22)
+    expect(result.report.vectorPoolSize).toBe(0)
+    expect(result.fallbackUsed).toBe(true)
   })
 })

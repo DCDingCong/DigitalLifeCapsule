@@ -20,12 +20,15 @@ describe('m1 speech runtime', () => {
     const cacheRepo = {
       getByKey: vi.fn(async () => ({
         audioData: Uint8Array.from([1, 2, 3]).buffer,
-        cacheKey: 'speech:msg-1:alloy:mp3:hash',
+        cacheKey: 'speech:msg-1:openai-compatible:speech-model:alloy:mp3:1.000:hash',
         contentType: 'audio/mpeg',
         createdAt: '2026-04-18T00:00:00.000Z',
         format: 'mp3' as const,
         lifeId: 'life-1',
         messageId: 'msg-1',
+        model: 'speech-model',
+        provider: 'openai-compatible' as const,
+        rate: 1,
         textHash: 'hash',
         voice: 'alloy',
       })),
@@ -73,6 +76,58 @@ describe('m1 speech runtime', () => {
       'synthesizing:group-1',
       'playing:group-1',
     ])
+  })
+
+  it('misses the cache when the speech model or rate changes', async () => {
+    const audio = createMockAudio()
+    const cacheRepo = {
+      getByKey: vi.fn(async () => null),
+      upsert: vi.fn(async () => {}),
+    }
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      new Response(Uint8Array.from([7, 8, 9]), {
+        headers: {
+          'content-type': 'audio/mpeg',
+        },
+        status: 200,
+      }),
+    )
+
+    const runtime = createM1SpeechRuntime({
+      audioFactory: () => audio,
+      cacheRepo,
+      fetcher,
+      now: () => '2026-04-18T00:00:00.000Z',
+      providerConfigLoader: () => ({
+        apiKey: 'speech-key',
+        baseUrl: 'https://example.test/v1',
+        format: 'mp3',
+        model: 'speech-model',
+        provider: 'openai-compatible',
+        voice: 'alloy',
+      }),
+      urlFactory: {
+        createObjectURL: vi.fn(() => 'blob:test'),
+        revokeObjectURL: vi.fn(),
+      },
+    })
+
+    await runtime.play({
+      lifeId: 'life-1',
+      messageId: 'msg-3',
+      settings: {
+        model: 'speech-model-v2',
+        rate: 1.15,
+        voice: 'alloy',
+      },
+      targetId: 'group-3',
+      text: '新的语音配置',
+    })
+
+    expect(cacheRepo.getByKey).toHaveBeenCalledWith(
+      expect.stringContaining('speech:msg-3:openai-compatible:speech-model-v2:alloy:mp3:1.150:'),
+    )
+    expect(fetcher).toHaveBeenCalledTimes(1)
   })
 
   it('fetches, caches and clears playback when stopped', async () => {

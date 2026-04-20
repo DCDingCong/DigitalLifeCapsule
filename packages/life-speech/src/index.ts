@@ -444,14 +444,20 @@ export function createDefaultVoicePacksForLife(lifeId: string): LifeVoicePack[] 
 export function buildSpeechCacheKey(input: {
   format: SpeechAudioFormat
   messageId: string
+  model: string
+  provider: SpeechProviderKind
+  rate: number
   textHash: string
   voice: string
 }): string {
   const format = input.format.trim()
   const messageId = input.messageId.trim()
+  const model = resolveTrimmedString(input.model, 'default-model')
+  const provider = input.provider.trim()
+  const rate = clampSpeechRate(input.rate, 1).toFixed(3)
   const textHash = input.textHash.trim()
   const voice = input.voice.trim()
-  return `speech:${messageId}:${voice}:${format}:${textHash}`
+  return `speech:${messageId}:${provider}:${model}:${voice}:${format}:${rate}:${textHash}`
 }
 
 function encodeArrayBufferToBase64(audioData: ArrayBuffer): string {

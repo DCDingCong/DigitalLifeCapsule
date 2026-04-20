@@ -1,8 +1,7 @@
 import type { M1VoiceSampleRecord } from './m1-localforage-repos'
 
+import { createLifeVoiceAssetPackage, createLifeVoicePack } from '@digital-life-capsule/life-speech'
 import { describe, expect, it } from 'vitest'
-
-import { createLifeVoiceAssetPackage, createLifeVoicePack } from '../../../../../packages/life-speech/src/index'
 
 import {
   buildVoiceAssetPackageDetails,

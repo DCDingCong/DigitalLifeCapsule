@@ -73,6 +73,17 @@ const draft = shallowRef('')
 const canInteract = computed(() => !props.disabled && !!props.selectedLifeName)
 const sendDisabled = computed(() => !canInteract.value || !draft.value.trim())
 const visibleRecallCandidates = computed(() => props.recallCandidates.slice(0, 3))
+const sessionDigestHeadline = computed(() => {
+  const digest = props.activeSession?.sessionDigest
+
+  if (!digest) {
+    return '等待更多主题'
+  }
+
+  return digest.unresolvedQuestions[0]
+    ? `未完问题：${digest.unresolvedQuestions[0]}`
+    : digest.activeTopics.slice(0, 2).join(' · ') || '等待更多主题'
+})
 const headerSignals = computed(() => {
   const signals: string[] = []
 
@@ -333,7 +344,7 @@ function handleTextareaKeydown(event: KeyboardEvent) {
             较早内容已压缩为阶段摘要
           </p>
           <p :class="['text-[11px] leading-5 text-sky-700 dark:text-sky-200']">
-            {{ activeSession.sessionDigest.activeTopics.slice(0, 2).join(' · ') || '等待更多主题' }}
+            {{ sessionDigestHeadline }}
           </p>
         </div>
         <p :class="['mt-1 text-xs leading-5 text-sky-800 dark:text-sky-200']">

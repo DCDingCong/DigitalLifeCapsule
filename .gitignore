@@ -7,10 +7,17 @@ dist/
 build/
 coverage/
 .turbo/
+*.tsbuildinfo
+test-results/
+playwright-report/
+*.log
+pnpm-debug.log*
 
 # Env
 .env
 .env.*
+.env.local
+.env.*.local
 
 # IDE
 .vscode/

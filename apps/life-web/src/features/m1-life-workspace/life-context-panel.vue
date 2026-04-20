@@ -38,6 +38,7 @@ import {
   resolveWorkspaceRelationshipStageLabel,
   summarizeWorkspaceLifeOverview,
   summarizeWorkspacePolicyOverview,
+  summarizeWorkspaceProactiveDecisionOverview,
   summarizeWorkspaceUserOverview,
 } from './workspace-presentation'
 
@@ -113,6 +114,7 @@ const primaryProactiveTask = computed(() => (
   ) ?? null
 ))
 const pendingProactiveTaskCount = computed(() => countPendingWorkspaceProactiveTasks(props.proactiveTasks))
+const proactiveDecisionSummary = computed(() => summarizeWorkspaceProactiveDecisionOverview(props.proactiveTasks))
 const proactiveSettings = computed(() => (
   props.selectedLife ? resolveLifeProactiveSettings(props.selectedLife) : null
 ))
@@ -373,6 +375,10 @@ function resolveRecallSourceLabel(value: M1MemoryRagReport['retrievedSource']): 
 
 function resolveEmbeddingSourceLabel(value: M1MemoryRagReport['embeddingSource']): string {
   return value === 'external' ? '真实 embedding' : '本地 fallback'
+}
+
+function resolveRecallQuerySpecificityLabel(value: M1MemoryRagReport['querySpecificity']): string {
+  return value === 'focused' ? 'focused' : 'broad'
 }
 
 function resolveInteractionGovernanceRiskLabel(value: 'high' | 'low' | 'medium'): string {
@@ -854,11 +860,19 @@ function resolveInteractionGovernanceIntimacyCapLabel(value: 'hold' | 'normal' |
             v-if="recallReport"
             :class="['mt-3 grid gap-2']"
           >
+            <div :class="['grid grid-cols-2 gap-2 rounded-4 border border-dashed border-slate-200 bg-white/70 px-3 py-2 text-xs leading-5 text-slate-500 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-300']">
+              <p>Query shape: {{ resolveRecallQuerySpecificityLabel(recallReport.querySpecificity) }}</p>
+              <p>Keyword coverage: {{ (recallReport.keywordCoverage * 100).toFixed(0) }}%</p>
+              <p>Top score gap: {{ recallReport.topScoreGap.toFixed(2) }}</p>
+              <p>DuckDB / Hybrid / Memory / Vector: {{ recallReport.sourceBreakdown.duckdb }} / {{ recallReport.sourceBreakdown.hybrid }} / {{ recallReport.sourceBreakdown.memory }} / {{ recallReport.sourceBreakdown.vector }}</p>
+            </div>
             <div :class="['grid grid-cols-2 gap-2 rounded-4 bg-white px-3 py-2 text-xs leading-5 text-slate-600 dark:bg-slate-950 dark:text-slate-300']">
               <p>标量池：{{ recallReport.scalarPoolSize }}</p>
               <p>向量池：{{ recallReport.vectorPoolSize }}</p>
+              <p>锚点池：{{ recallReport.memoryAnchorPoolSize }}</p>
               <p>合并池：{{ recallReport.mergedPoolSize }}</p>
               <p>回退：{{ recallReport.fallbackUsed ? '是' : '否' }}</p>
+              <p>向量阈值：{{ recallReport.vectorMinimumSimilarity.toFixed(2) }}</p>
               <p>向量源：{{ resolveEmbeddingSourceLabel(recallReport.embeddingSource) }}</p>
               <p>模型：{{ recallReport.embeddingModel ?? '未配置' }}</p>
             </div>
@@ -1097,6 +1111,9 @@ function resolveInteractionGovernanceIntimacyCapLabel(value: 'hold' | 'normal' |
                 {{ pendingProactiveTaskCount > 0 ? `当前有 ${pendingProactiveTaskCount} 条待处理主动任务，系统会优先考虑更低压的下一步。` : '当前没有待处理主动任务，系统会保持安静，直到出现更合适的触发理由。' }}
               </p>
               <div :class="['mt-3 grid gap-1 rounded-4 bg-white/75 px-3 py-2 text-xs leading-5 text-emerald-950 dark:bg-slate-950/40 dark:text-emerald-50']">
+                <p class="break-words">
+                  未触发观察：{{ proactiveDecisionSummary }}
+                </p>
                 <p>主动触达：{{ resolveProactiveSwitchLabel(proactiveSettings?.enabled ?? null) }}</p>
                 <p>放行触发源：{{ proactiveTriggerSummary || '暂无' }}</p>
               </div>

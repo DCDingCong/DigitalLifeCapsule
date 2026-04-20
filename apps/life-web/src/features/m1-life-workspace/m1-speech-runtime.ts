@@ -2,13 +2,14 @@ import type {
   LifeSpeechSettings,
   SpeechAudioFormat,
   SpeechProviderConfig,
+  SpeechProviderKind,
   SpeechSynthesisTrace,
-} from '../../../../../packages/life-speech/src/index'
+} from '@digital-life-capsule/life-speech'
 
 import {
   buildSpeechCacheKey,
   mergeLifeSpeechSettings,
-} from '../../../../../packages/life-speech/src/index'
+} from '@digital-life-capsule/life-speech'
 
 import { readOptionalM1SpeechConfig } from './m1-speech-config'
 
@@ -23,6 +24,9 @@ export interface M1SpeechCacheRecord {
   format: SpeechAudioFormat
   lifeId: string
   messageId: string
+  model: string
+  provider: SpeechProviderKind
+  rate: number
   textHash: string
   voice: string
 }
@@ -115,6 +119,7 @@ function resolveSpeechRequest(
     format,
     messageId: input.messageId.trim(),
     model,
+    provider: providerConfig.provider,
     rate: settings.rate,
     targetId: input.targetId,
     text,
@@ -253,6 +258,9 @@ export function createM1SpeechRuntime(deps: M1SpeechRuntimeDeps) {
     const cacheKey = buildSpeechCacheKey({
       format: request.format,
       messageId: request.messageId,
+      model: request.model,
+      provider: request.provider,
+      rate: request.rate,
       textHash: request.textHash,
       voice: request.voice,
     })
@@ -271,6 +279,9 @@ export function createM1SpeechRuntime(deps: M1SpeechRuntimeDeps) {
         format: request.format,
         lifeId: input.lifeId,
         messageId: request.messageId,
+        model: request.model,
+        provider: request.provider,
+        rate: request.rate,
         textHash: request.textHash,
         voice: request.voice,
       })

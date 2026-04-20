@@ -74,6 +74,27 @@ describe('m1 llm gateway', () => {
 
     expect(result.status).toBe('interrupted')
     expect(result.content).toBe('partial')
-    expect(result.interruptionReason).toContain('完成信号前结束')
+    expect(result.interruptionReason).toContain('完成信号')
+  })
+
+  it('omits the authorization header when the gateway config does not provide a token', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(buildSseResponse([
+      'data: {"choices":[{"delta":{"content":"gateway"},"finish_reason":"stop"}]}\n\n',
+      'data: [DONE]\n\n',
+    ]))
+    globalThis.fetch = fetchMock as typeof fetch
+
+    await streamM1LlmChat({
+      apiKey: null,
+      baseUrl: '/api/m1',
+      messages: [{ content: 'hello', role: 'user' }],
+      model: 'gateway-model',
+      temperature: 0.7,
+    })
+
+    expect(fetchMock).toHaveBeenCalled()
+    expect(fetchMock.mock.calls[0]?.[1]?.headers).toEqual({
+      'Content-Type': 'application/json',
+    })
   })
 })

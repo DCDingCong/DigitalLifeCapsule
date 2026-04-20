@@ -127,7 +127,7 @@ export function createM1OpenAiCompatibleEmbeddingProvider(
     return null
   }
 
-  if (!resolvedConfig.model || !resolvedConfig.apiKey || !resolvedConfig.baseUrl) {
+  if (!resolvedConfig.model || !resolvedConfig.baseUrl) {
     return null
   }
 
@@ -142,15 +142,20 @@ export function createM1OpenAiCompatibleEmbeddingProvider(
         return []
       }
 
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      }
+
+      if (embeddingApiKey) {
+        headers.Authorization = `Bearer ${embeddingApiKey}`
+      }
+
       const response = await fetch(resolveEmbeddingsUrl(embeddingBaseUrl), {
         body: JSON.stringify({
           input: input.inputs,
           model: embeddingModel,
         }),
-        headers: {
-          'Authorization': `Bearer ${embeddingApiKey}`,
-          'Content-Type': 'application/json',
-        },
+        headers,
         method: 'POST',
       })
 

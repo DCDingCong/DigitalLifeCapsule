@@ -144,6 +144,40 @@ export function summarizeWorkspacePolicyOverview(options: {
     : `${proactiveLabel}，${queueSummary}，${recallSummary}。`
 }
 
+function resolveWorkspaceDecisionTimestamp(task: ProactiveInteractionTaskRecord): string {
+  return task.lastPolicyCheckAt
+    ?? task.updatedAt
+    ?? task.nextRunAt
+    ?? task.createdAt
+}
+
+export function summarizeWorkspaceProactiveDecisionOverview(
+  tasks: ProactiveInteractionTaskRecord[],
+): string {
+  if (tasks.length === 0) {
+    return '最近还没有形成主动策略判断记录。'
+  }
+
+  const tasksWithPolicyDecision = tasks
+    .filter(task => Boolean(task.lastPolicyDecision?.trim()))
+    .sort((left, right) => (
+      resolveWorkspaceDecisionTimestamp(right).localeCompare(resolveWorkspaceDecisionTimestamp(left))
+    ))
+
+  if (tasksWithPolicyDecision.length === 0) {
+    return '最近主动任务仍在排队或执行，暂时没有额外的策略拦截说明。'
+  }
+
+  const latestDecision = tasksWithPolicyDecision[0]!
+  const blockedCount = tasksWithPolicyDecision.filter(task => task.status === 'cancelled').length
+
+  if (blockedCount > 0) {
+    return `最近有 ${blockedCount} 条主动任务被延后或取消；最新判断：${latestDecision.lastPolicyDecision}`
+  }
+
+  return `最近主动任务仍在继续推进；最新判断：${latestDecision.lastPolicyDecision}`
+}
+
 export function resolveWorkspaceSessionBadges(
   session: TemporarySessionRecord,
 ): WorkspaceSessionBadge[] {

@@ -1,11 +1,11 @@
-import type { LifeVoiceAssetPackage, LifeVoicePack } from '../../../../../packages/life-speech/src/index'
+import type { LifeVoiceAssetPackage, LifeVoicePack } from '@digital-life-capsule/life-speech'
 
 import type { M1VoiceSampleRecord } from './m1-localforage-repos'
 
 import {
   createLifeVoiceAssetPackage,
   createLifeVoicePack,
-} from '../../../../../packages/life-speech/src/index'
+} from '@digital-life-capsule/life-speech'
 
 export interface VoiceAssetPackageDetail {
   assetPackage: LifeVoiceAssetPackage

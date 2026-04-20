@@ -167,6 +167,13 @@ function dedupeTriggers(triggers: InteractionGovernanceTrigger[]) {
   return [...new Set(triggers)]
 }
 
+function hasEventType(
+  events: InteractionGovernanceEventRecord[],
+  type: InteractionGovernanceEventType,
+) {
+  return events.some(event => event.type === type)
+}
+
 function determineRiskLevel(events: InteractionGovernanceEventRecord[]): InteractionGovernanceRiskLevel {
   if (events.some(event => event.severity === 'high')) {
     return 'high'
@@ -190,6 +197,10 @@ function determineBufferMode(events: InteractionGovernanceEventRecord[]): Intera
     return 'cooldown'
   }
 
+  if (eventTypes.includes('topic-withdrawal') && eventTypes.includes('silence-after-tension')) {
+    return 'cooldown'
+  }
+
   if (eventTypes.includes('repair-bid') || eventTypes.includes('silence-after-tension')) {
     return 'repair'
   }
@@ -198,14 +209,24 @@ function determineBufferMode(events: InteractionGovernanceEventRecord[]): Intera
 }
 
 function determineIntimacyCap(
+  events: InteractionGovernanceEventRecord[],
   riskLevel: InteractionGovernanceRiskLevel,
   bufferMode: InteractionGovernanceBufferMode,
 ): InteractionGovernanceIntimacyCap {
-  if (bufferMode === 'boundary' || riskLevel === 'high') {
+  if (
+    bufferMode === 'cooldown'
+    && hasEventType(events, 'attachment-bid')
+    && !hasEventType(events, 'repeated-escalation')
+    && !hasEventType(events, 'topic-withdrawal')
+  ) {
+    return 'slow'
+  }
+
+  if (bufferMode === 'boundary' || bufferMode === 'cooldown' || riskLevel === 'high') {
     return 'hold'
   }
 
-  if (bufferMode === 'repair' || bufferMode === 'cooldown' || riskLevel === 'medium') {
+  if (bufferMode === 'repair' || riskLevel === 'medium') {
     return 'slow'
   }
 
@@ -266,19 +287,28 @@ function determineSuppressedTriggers(
   bufferMode: InteractionGovernanceBufferMode,
 ): InteractionGovernanceTrigger[] {
   if (bufferMode === 'boundary' || bufferMode === 'cooldown') {
-    return ['cold-start', 'scheduled-check-in', 'session-reopen']
+    return ['cold-start', 'digest-follow-up', 'scheduled-check-in', 'session-reopen', 'timeline-check-in']
   }
 
   if (bufferMode === 'repair') {
-    return ['scheduled-check-in', 'session-reopen']
+    return ['digest-follow-up', 'scheduled-check-in', 'session-reopen', 'timeline-check-in']
   }
 
   return []
 }
 
 function determineAllowedTriggers(
+  bufferMode: InteractionGovernanceBufferMode,
   suppressedTriggers: InteractionGovernanceTrigger[],
 ): InteractionGovernanceTrigger[] {
+  if (bufferMode === 'boundary' || bufferMode === 'cooldown') {
+    return []
+  }
+
+  if (bufferMode === 'repair') {
+    return ['memory-follow-up']
+  }
+
   return dedupeTriggers(allTriggers.filter(trigger => !suppressedTriggers.includes(trigger)))
 }
 
@@ -450,11 +480,11 @@ export function buildInteractionGovernanceProfile(
   const eventTypes = dedupeEventTypes(input.events.map(event => event.type))
   const riskLevel = determineRiskLevel(input.events)
   const bufferMode = determineBufferMode(input.events)
-  const intimacyCap = determineIntimacyCap(riskLevel, bufferMode)
+  const intimacyCap = determineIntimacyCap(input.events, riskLevel, bufferMode)
   const refusalMode = determineRefusalMode(riskLevel, bufferMode)
   const inertiaHours = determineInertiaHours(riskLevel, bufferMode)
   const suppressedProactiveTriggers = determineSuppressedTriggers(bufferMode)
-  const allowedProactiveTriggers = determineAllowedTriggers(suppressedProactiveTriggers)
+  const allowedProactiveTriggers = determineAllowedTriggers(bufferMode, suppressedProactiveTriggers)
   const irreversibleTraceWeight = determineTraceWeight(input.events)
 
   return parseInteractionGovernanceProfile({

@@ -6,7 +6,7 @@ import {
 } from './m1-recall-audit'
 
 describe('m1-recall-audit', () => {
-  it('creates and parses persistent recall audit records', () => {
+  it('creates and parses persistent recall audit records with enhanced rag metrics', () => {
     const record = createM1MemoryRecallAuditRecord({
       lifeId: 'life-a',
       report: {
@@ -15,13 +15,22 @@ describe('m1-recall-audit', () => {
         fallbackUsed: false,
         finalCandidateCount: 2,
         generatedAt: '2026-04-17T08:00:00.000Z',
+        keywordCoverage: 1,
+        memoryAnchorPoolSize: 4,
         mergedPoolSize: 4,
-        notes: ['正式向量召回已启用。'],
-        query: '我最近又开始担心周会了。',
+        notes: ['external embedding enabled'],
+        query: 'I am getting anxious about the weekly review again.',
+        querySpecificity: 'focused',
         rerankLimit: 8,
         retrievedSource: 'hybrid',
-        retrievedTerms: ['周会', '担心'],
+        retrievedTerms: ['weekly review', 'anxious'],
         scalarPoolSize: 2,
+        sourceBreakdown: {
+          duckdb: 0,
+          hybrid: 1,
+          memory: 0,
+          vector: 0,
+        },
         topEntries: [
           {
             currentScore: 6.4,
@@ -29,16 +38,18 @@ describe('m1-recall-audit', () => {
             finalScore: 7.8,
             kindBoost: 0.5,
             keywordBoost: 0.8,
-            matchedKeywords: ['周会'],
+            matchedKeywords: ['weekly review'],
             rerankScore: 7.2,
             retrievalCount: 3,
             retrievalSource: 'hybrid',
-            summary: '用户最近对周会持续焦虑',
+            summary: 'User keeps feeling anxious before the weekly review.',
             temporalRelevance: 0.7,
             vectorSimilarity: 0.41,
           },
         ],
+        topScoreGap: 0.9,
         vectorEnabled: true,
+        vectorMinimumSimilarity: 0.22,
         vectorPoolSize: 3,
       },
       sessionId: 'session-a',
@@ -50,6 +61,9 @@ describe('m1-recall-audit', () => {
     expect(reparsed.lifeId).toBe('life-a')
     expect(reparsed.trigger).toBe('reply')
     expect(reparsed.report.embeddingSource).toBe('external')
+    expect(reparsed.report.querySpecificity).toBe('focused')
+    expect(reparsed.report.keywordCoverage).toBe(1)
+    expect(reparsed.report.sourceBreakdown.hybrid).toBe(1)
     expect(reparsed.report.topEntries[0]?.retrievalSource).toBe('hybrid')
   })
 })

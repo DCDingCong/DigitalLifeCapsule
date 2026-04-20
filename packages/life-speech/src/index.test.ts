@@ -47,9 +47,33 @@ describe('life-speech', () => {
     expect(buildSpeechCacheKey({
       format: 'mp3',
       messageId: 'msg-1',
+      model: 'speech-model',
+      provider: 'openai-compatible',
+      rate: 1,
       textHash: 'hash-1',
       voice: 'nova',
-    })).toBe('speech:msg-1:nova:mp3:hash-1')
+    })).toBe('speech:msg-1:openai-compatible:speech-model:nova:mp3:1.000:hash-1')
+  })
+
+  it('changes the speech cache key when model or rate changes', () => {
+    const baseInput = {
+      format: 'mp3' as const,
+      messageId: 'msg-1',
+      model: 'speech-model',
+      provider: 'openai-compatible' as const,
+      rate: 1,
+      textHash: 'hash-1',
+      voice: 'nova',
+    }
+
+    expect(buildSpeechCacheKey(baseInput)).not.toBe(buildSpeechCacheKey({
+      ...baseInput,
+      model: 'speech-model-v2',
+    }))
+    expect(buildSpeechCacheKey(baseInput)).not.toBe(buildSpeechCacheKey({
+      ...baseInput,
+      rate: 1.15,
+    }))
   })
 
   it('creates voice packs and resolves speech settings from them', () => {

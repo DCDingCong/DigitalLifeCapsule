@@ -99,15 +99,21 @@ export interface M1MemoryRagReport {
   fallbackUsed: boolean
   finalCandidateCount: number
   generatedAt: string
+  keywordCoverage: number
+  memoryAnchorPoolSize: number
   mergedPoolSize: number
   notes: string[]
   query: string
+  querySpecificity: 'broad' | 'focused'
   rerankLimit: number
   retrievedSource: M1MemoryRagQueryResult['retrievedSource']
   retrievedTerms: string[]
   scalarPoolSize: number
+  sourceBreakdown: Record<M1MemoryRagSource, number>
+  topScoreGap: number
   topEntries: M1MemoryRagReportEntry[]
   vectorEnabled: boolean
+  vectorMinimumSimilarity: number
   vectorPoolSize: number
 }
 
@@ -244,11 +250,48 @@ function resolveM1MemoryRetrievedSource(signalMap: Map<string, M1MemoryRagSource
   return 'memory'
 }
 
+function resolveM1MemoryQuerySpecificity(query: string, retrievedTerms: string[]): 'broad' | 'focused' {
+  const normalizedQuery = query.trim()
+
+  if (retrievedTerms.length >= 3 || normalizedQuery.length >= 24) {
+    return 'focused'
+  }
+
+  return 'broad'
+}
+
+function buildM1MemorySourceBreakdown(
+  entries: Array<Pick<M1MemoryRagReportEntry, 'retrievalSource'>>,
+): Record<M1MemoryRagSource, number> {
+  return entries.reduce<Record<M1MemoryRagSource, number>>((accumulator, entry) => {
+    accumulator[entry.retrievalSource] += 1
+    return accumulator
+  }, {
+    duckdb: 0,
+    hybrid: 0,
+    memory: 0,
+    vector: 0,
+  })
+}
+
+function resolveM1MemoryKeywordCoverage(
+  entries: Array<Pick<M1MemoryRagReportEntry, 'matchedKeywords'>>,
+  retrievedTerms: string[],
+): number {
+  if (retrievedTerms.length === 0) {
+    return 0
+  }
+
+  const matchedKeywords = new Set(entries.flatMap(entry => entry.matchedKeywords))
+  return Math.min(1, matchedKeywords.size / retrievedTerms.length)
+}
+
 async function selectCachedVectorHits(
   entries: PrivateMemoryEntry[],
   queryEmbedding: M1EmbeddingResolution,
   entryEmbeddingCache: Map<string, number[]>,
   limit: number,
+  minimumSimilarity: number,
 ): Promise<Array<{ entry: PrivateMemoryEntry, similarity: number }>> {
   return entries
     .map((entry) => {
@@ -271,9 +314,32 @@ async function selectCachedVectorHits(
         similarity,
       }
     })
-    .filter(hit => hit.similarity >= 0.18)
+    .filter(hit => hit.similarity >= minimumSimilarity)
     .sort((left, right) => right.similarity - left.similarity)
     .slice(0, limit)
+}
+
+function resolveM1MemoryVectorMinimumSimilarity(query: string, retrievedTerms: string[]): number {
+  const normalizedQuery = query.trim()
+  let minimumSimilarity = 0.18
+
+  if (retrievedTerms.length >= 2) {
+    minimumSimilarity += 0.04
+  }
+
+  if (retrievedTerms.length >= 4) {
+    minimumSimilarity += 0.02
+  }
+
+  if (normalizedQuery.length <= 8 && retrievedTerms.length === 0) {
+    minimumSimilarity += 0.04
+  }
+
+  if (normalizedQuery.length >= 24 && retrievedTerms.length === 0) {
+    minimumSimilarity -= 0.02
+  }
+
+  return Math.max(0.18, Math.min(minimumSimilarity, 0.28))
 }
 
 async function resolveExternalEmbedding(
@@ -467,6 +533,10 @@ export function createM1MemoryRagRuntime(
       const limit = input.limit ?? 8
       const referenceAt = input.referenceAt ?? new Date().toISOString()
       const retrievedTerms = extractPrivateMemoryRecallKeywords(input.query)
+      const vectorMinimumSimilarity = resolveM1MemoryVectorMinimumSimilarity(
+        input.query,
+        retrievedTerms,
+      )
       const reportTimestamp = new Date().toISOString()
       const [queryEmbedding] = await embedTextsWithFallback([input.query])
       let retrievedSource: M1MemoryRagQueryResult['retrievedSource'] = 'memory'
@@ -477,6 +547,7 @@ export function createM1MemoryRagRuntime(
         queryEmbedding ?? getLocalEmbeddingResolution(input.query),
         entryEmbeddingCache,
         Math.max(limit * 3, 12),
+        vectorMinimumSimilarity,
       )
 
       try {
@@ -503,14 +574,18 @@ export function createM1MemoryRagRuntime(
 
       const signalMap = buildM1MemoryRagSignalMap(scalarHits, vectorHits)
       const scalarEntries = toDuckDbHitMap(normalizedEntries, scalarHits)
-      const mergedPool = signalMap.size > 0
-        ? [...new Map(
-            [
-              ...scalarEntries.map(entry => [entry.entryId, entry] as const),
-              ...vectorHits.map(hit => [hit.entry.entryId, hit.entry] as const),
-            ],
-          ).values()]
-        : normalizedEntries
+      const memoryAnchorEntries = selectPrivateMemoryRecallCandidates(normalizedEntries, {
+        limit: Math.max(limit * 2, 8),
+        query: input.query,
+        referenceAt,
+      }).map(candidate => candidate.entry)
+      const mergedPool = [...new Map(
+        [
+          ...memoryAnchorEntries.map(entry => [entry.entryId, entry] as const),
+          ...scalarEntries.map(entry => [entry.entryId, entry] as const),
+          ...vectorHits.map(hit => [hit.entry.entryId, hit.entry] as const),
+        ],
+      ).values()]
 
       if (signalMap.size === 0) {
         fallbackUsed = true
@@ -555,14 +630,44 @@ export function createM1MemoryRagRuntime(
         fallbackUsed = true
       }
 
+      const topEntries = paddedCandidates.map((candidate) => {
+        const signal = signalMap.get(candidate.entry.entryId)
+        const vectorSimilarity = signal?.vectorSimilarity ?? 0
+        const sourceBoost = signal?.source === 'hybrid' ? 0.14 : signal?.source === 'vector' ? 0.08 : 0
+
+        return {
+          currentScore: candidate.entry.currentScore,
+          entryId: candidate.entry.entryId,
+          finalScore: candidate.score,
+          kindBoost: candidate.kindBoost,
+          keywordBoost: candidate.keywordBoost,
+          matchedKeywords: signal?.matchedTerms ?? candidate.matchedKeywords,
+          rerankScore: candidate.score - (vectorSimilarity * 1.35) - sourceBoost,
+          retrievalCount: candidate.entry.retrievalCount,
+          retrievalSource: signal?.source ?? 'memory',
+          summary: candidate.entry.summary,
+          temporalRelevance: candidate.temporalRelevance,
+          vectorSimilarity,
+        }
+      })
+      const querySpecificity = resolveM1MemoryQuerySpecificity(input.query, retrievedTerms)
+      const sourceBreakdown = buildM1MemorySourceBreakdown(topEntries)
+      const keywordCoverage = resolveM1MemoryKeywordCoverage(topEntries, retrievedTerms)
+      const topScoreGap = topEntries.length >= 2
+        ? topEntries[0]!.finalScore - topEntries[1]!.finalScore
+        : topEntries[0]?.finalScore ?? 0
+
       const report = {
         embeddingModel: queryEmbedding?.model ?? null,
         embeddingSource: queryEmbedding?.source ?? 'fallback-local',
         fallbackUsed,
         finalCandidateCount: paddedCandidates.length,
         generatedAt: reportTimestamp,
+        keywordCoverage,
+        memoryAnchorPoolSize: memoryAnchorEntries.length,
         mergedPoolSize: mergedPool.length,
         notes: [
+          `内存粗排锚点保留 ${memoryAnchorEntries.length} 条，向量阈值 ${vectorMinimumSimilarity.toFixed(2)}。`,
           scalarHits.length > 0 ? `DuckDB 标量候选 ${scalarHits.length} 条。` : 'DuckDB 本轮没有提供标量候选。',
           vectorHits.length > 0 ? `向量召回候选 ${vectorHits.length} 条。` : '向量召回本轮没有达到相似度阈值。',
           queryEmbedding?.source === 'external'
@@ -571,31 +676,16 @@ export function createM1MemoryRagRuntime(
           fallbackUsed ? '本轮触发了内存 fallback 或候选补齐。' : '本轮完全使用正式召回链路。',
         ],
         query: input.query,
+        querySpecificity,
         rerankLimit: limit,
         retrievedSource,
         retrievedTerms,
         scalarPoolSize: scalarHits.length,
-        topEntries: paddedCandidates.map((candidate) => {
-          const signal = signalMap.get(candidate.entry.entryId)
-          const vectorSimilarity = signal?.vectorSimilarity ?? 0
-          const sourceBoost = signal?.source === 'hybrid' ? 0.14 : signal?.source === 'vector' ? 0.08 : 0
-
-          return {
-            currentScore: candidate.entry.currentScore,
-            entryId: candidate.entry.entryId,
-            finalScore: candidate.score,
-            kindBoost: candidate.kindBoost,
-            keywordBoost: candidate.keywordBoost,
-            matchedKeywords: signal?.matchedTerms ?? candidate.matchedKeywords,
-            rerankScore: candidate.score - (vectorSimilarity * 1.35) - sourceBoost,
-            retrievalCount: candidate.entry.retrievalCount,
-            retrievalSource: signal?.source ?? 'memory',
-            summary: candidate.entry.summary,
-            temporalRelevance: candidate.temporalRelevance,
-            vectorSimilarity,
-          }
-        }),
+        sourceBreakdown,
+        topEntries,
+        topScoreGap,
         vectorEnabled: true,
+        vectorMinimumSimilarity,
         vectorPoolSize: vectorHits.length,
       } satisfies M1MemoryRagReport
 

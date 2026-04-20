@@ -9,7 +9,11 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('@duckdb/duckdb-wasm') || id.includes('/packages/life-memory-duckdb/')) {
+          if (
+            id.includes('@duckdb/duckdb-wasm')
+            || id.includes('@digital-life-capsule/life-memory-duckdb')
+            || id.includes('/packages/life-memory-duckdb/')
+          ) {
             return 'duckdb-memory'
           }
 
@@ -35,15 +39,6 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
-      '@digital-life-capsule/life-interaction-governance': fileURLToPath(
-        new URL('../../packages/life-interaction-governance/src/index.ts', import.meta.url),
-      ),
-      '@digital-life-capsule/life-interpretation': fileURLToPath(
-        new URL('../../packages/life-interpretation/src/index.ts', import.meta.url),
-      ),
-      '@digital-life-capsule/life-memory-duckdb': fileURLToPath(
-        new URL('../../packages/life-memory-duckdb/src/index.ts', import.meta.url),
-      ),
     },
   },
   server: {

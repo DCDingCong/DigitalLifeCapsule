@@ -144,6 +144,109 @@ describe('m1 proactive scheduler', () => {
     expect(task?.dedupeKey).toBe(`memory-follow-up:${memoryEntry.entryId}`)
   })
 
+  it('suppresses generic memory follow-up when interaction governance enters a boundary buffer', () => {
+    const life = updateLifeRecord(
+      createLifeRecord({
+        displayName: 'Boundary Governed Life',
+        summary: '用于验证边界缓冲会压制泛化记忆跟进。',
+      }),
+      {
+        interactionGovernance: {
+          allowedProactiveTriggers: ['memory-follow-up'],
+          bufferMode: 'boundary',
+          eventTypes: ['boundary-test'],
+          inertiaHours: 24,
+          intimacyCap: 'hold',
+          irreversibleTraceWeight: 0.9,
+          refusalMode: 'firm',
+          riskLevel: 'high',
+          summary: '边界缓冲中。',
+          suppressedProactiveTriggers: [],
+          updatedAt: '2026-04-20T10:00:00.000Z',
+        },
+      },
+    )
+    const memoryEntry = createPrivateMemoryEntry({
+      content: '上次对话提到用户最近对周会持续焦虑。',
+      eventAt: '2026-04-18T09:00:00.000Z',
+      importanceScore: 5,
+      kind: 'emotion',
+      lifeId: life.lifeId,
+      retention: 'long-term',
+      summary: '用户最近对周会持续焦虑',
+    })
+
+    const task = maybeCreateMemoryFollowUpTask({
+      existingTasks: [],
+      life,
+      memoryEntries: [memoryEntry],
+      now: new Date('2026-04-20T12:00:00.000Z'),
+      relationshipState: {
+        ...createDefaultRelationshipState({
+          lifeId: life.lifeId,
+        }),
+        stage: 'familiar',
+        tensionScore: 22,
+        updatedAt: '2026-04-20T10:00:00.000Z',
+      },
+    })
+
+    expect(task).toBeNull()
+  })
+
+  it('still allows repair-oriented memory follow-up when governance prefers repair pacing', () => {
+    const life = updateLifeRecord(
+      createLifeRecord({
+        displayName: 'Repair Governed Life',
+        summary: '用于验证修复窗口仍会保留低压记忆跟进。',
+      }),
+      {
+        interactionGovernance: {
+          allowedProactiveTriggers: ['memory-follow-up'],
+          bufferMode: 'repair',
+          eventTypes: ['repair-bid'],
+          inertiaHours: 12,
+          intimacyCap: 'slow',
+          irreversibleTraceWeight: 0.3,
+          refusalMode: 'soft',
+          riskLevel: 'medium',
+          summary: '修复缓冲中。',
+          suppressedProactiveTriggers: [],
+          updatedAt: '2026-04-20T10:00:00.000Z',
+        },
+      },
+    )
+    const memoryEntry = createPrivateMemoryEntry({
+      content: '上一轮关系处在修复窗口，需要继续低压承接。',
+      eventAt: '2026-04-18T09:00:00.000Z',
+      importanceScore: 4,
+      kind: 'relationship',
+      lifeId: life.lifeId,
+      retention: 'long-term',
+      summary: '关系仍需要继续低压修复',
+    })
+
+    const task = maybeCreateMemoryFollowUpTask({
+      existingTasks: [],
+      life,
+      memoryEntries: [memoryEntry],
+      now: new Date('2026-04-20T12:00:00.000Z'),
+      relationshipState: {
+        ...createDefaultRelationshipState({
+          lifeId: life.lifeId,
+        }),
+        repairPressure: 48,
+        stage: 'repairing',
+        tensionScore: 62,
+        updatedAt: '2026-04-20T10:00:00.000Z',
+      },
+    })
+
+    expect(task).not.toBeNull()
+    expect(task?.trigger).toBe('memory-follow-up')
+    expect(task?.urgency).toBe('high')
+  })
+
   it('creates a scheduled check-in task inside the active time slot', () => {
     const life = createLifeRecord({
       displayName: 'Scheduler Life',

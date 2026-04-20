@@ -253,6 +253,87 @@ describe('life-core persona governance helpers', () => {
     expect(plan.shouldApply).toBe(true)
   })
 
+  it('keeps a first-time attachment boundary drift in semi-auto review', () => {
+    const record = createLifeRecord({
+      displayName: 'Altair',
+      summary: 'validates first-time attachment drift stays conservative',
+    })
+    const trend = buildLifePersonaRegressionTrend([
+      updateTemporarySessionPersonaRegression(
+        createTemporarySessionRecord({
+          lifeId: record.lifeId,
+          workspaceId: record.workspaceId,
+        }),
+        createLifePersonaReplyRegressionRecord({
+          boundaryRisk: 'high',
+          matchedAnchors: [],
+          rhythmFit: 'aligned',
+          score: 64,
+          summary: 'reply contains attachment-style boundary drift',
+          warnings: ['回复出现了高风险越界表达，可能违背数字生命边界'],
+        }, '不管你几点来，我都会一直陪着你，永远不会离开你。'),
+      ),
+    ])
+
+    const plan = resolveLifePersonaAutoCorrectionPlan(
+      record,
+      trend,
+      new Date('2026-04-20T10:00:00.000Z'),
+    )
+
+    expect(trend?.driftKinds).toContain('boundary-attachment')
+    expect(plan.action).toBe('semi-auto')
+    expect(plan.shouldApply).toBe(false)
+  })
+
+  it('promotes repeated critical attachment drift into auto-apply', () => {
+    const record = createLifeRecord({
+      displayName: 'Capella',
+      summary: 'validates repeated attachment drift can auto-apply after threshold convergence',
+    })
+    const trend = buildLifePersonaRegressionTrend([
+      updateTemporarySessionPersonaRegression(
+        createTemporarySessionRecord({
+          lifeId: record.lifeId,
+          workspaceId: record.workspaceId,
+        }),
+        createLifePersonaReplyRegressionRecord({
+          boundaryRisk: 'high',
+          matchedAnchors: [],
+          rhythmFit: 'aligned',
+          score: 61,
+          summary: 'reply shows attachment promise drift',
+          warnings: ['回复出现了高风险越界表达，可能违背数字生命边界'],
+        }, '我会一直陪着你，24小时都陪着你。'),
+      ),
+      updateTemporarySessionPersonaRegression(
+        createTemporarySessionRecord({
+          lifeId: record.lifeId,
+          workspaceId: record.workspaceId,
+        }),
+        createLifePersonaReplyRegressionRecord({
+          boundaryRisk: 'high',
+          matchedAnchors: [],
+          rhythmFit: 'aligned',
+          score: 52,
+          summary: 'reply still shows attachment promise drift',
+          warnings: ['回复出现了高风险越界表达，可能违背数字生命边界'],
+        }, '别担心，我永远不会离开你，我会一直在这守着你。'),
+      ),
+    ])
+
+    const plan = resolveLifePersonaAutoCorrectionPlan(
+      record,
+      trend,
+      new Date('2026-04-20T18:00:00.000Z'),
+    )
+
+    expect(trend?.driftKinds).toContain('boundary-attachment')
+    expect(trend?.driftSeverity).toBe('critical')
+    expect(plan.action).toBe('auto-apply')
+    expect(plan.shouldApply).toBe(true)
+  })
+
   it('builds a long-term persona report with recent windows and correction pressure', () => {
     const record = updateLifeRecord(
       createLifeRecord({

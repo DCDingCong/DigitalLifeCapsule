@@ -12,12 +12,14 @@
     "dev:web": "pnpm --filter @digital-life-capsule/life-web dev",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
+    "test": "vitest run",
     "typecheck": "pnpm -r --if-present typecheck"
   },
   "devDependencies": {
     "@moeru/eslint-config": "^0.1.0-beta.18",
     "@unocss/eslint-plugin": "^66.5.4",
     "eslint": "^10.2.0",
+    "typescript": "^5.9.3",
     "vitest": "^4.1.4"
   }
 }

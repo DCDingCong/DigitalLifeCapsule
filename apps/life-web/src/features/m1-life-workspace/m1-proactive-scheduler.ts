@@ -508,6 +508,10 @@ export function maybeCreateMemoryFollowUpTask(
     || isInteractionGovernanceRestricted(input.life, 'memory-follow-up')
   const preferRepairFollowUp = shouldPreferRepairFollowUp(input)
 
+  if (governanceRestricted && !preferRepairFollowUp) {
+    return null
+  }
+
   if (hasActiveTaskForLife(input.existingTasks, input.life.lifeId)) {
     return null
   }

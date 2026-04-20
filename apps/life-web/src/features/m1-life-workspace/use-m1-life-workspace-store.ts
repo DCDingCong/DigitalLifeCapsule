@@ -44,7 +44,7 @@ import type {
   LifeVoicePackSample,
   SpeechProviderCapabilitySummary,
   SpeechVoiceOption,
-} from '../../../../../packages/life-speech/src/index'
+} from '@digital-life-capsule/life-speech'
 import type { M1ArkAssistantStreamResult } from './m1-ark-client'
 import type { M1VoiceSampleRecord } from './m1-localforage-repos'
 import type { M1MemoryRagReport } from './m1-memory-rag'
@@ -99,8 +99,6 @@ import {
   inferRelationshipEventFromTurn,
   sortRelationshipEventsByCreatedAt,
 } from '@digital-life-capsule/life-relationship'
-import { defineStore } from 'pinia'
-import { computed, shallowRef } from 'vue'
 import {
   buildImportedLifeVoicePackManifest,
   createDefaultVoicePacksForLife,
@@ -109,7 +107,9 @@ import {
   listDefaultSpeechVoiceOptions,
   parseImportedLifeVoicePackManifest,
   resolveSpeechSettingsFromVoicePack,
-} from '../../../../../packages/life-speech/src/index'
+} from '@digital-life-capsule/life-speech'
+import { defineStore } from 'pinia'
+import { computed, shallowRef } from 'vue'
 import {
   streamM1ArkAssistantReply,
   streamM1ArkProactiveReply,
@@ -131,6 +131,10 @@ import {
 } from './m1-proactive-scheduler'
 import { createM1MemoryRecallAuditRecord } from './m1-recall-audit'
 import { discoverM1SpeechVoices } from './m1-speech-config'
+import {
+  createLifeSpeechPresenceMemoryEntry,
+  resolveLifeSpeechPlaybackPlan,
+} from './m1-speech-presence'
 import { createM1SpeechRuntime } from './m1-speech-runtime'
 import {
   resolveLifePresentationPolicy,
@@ -146,9 +150,33 @@ import {
 
 const repos = createM1LocalRepos()
 const memoryRagRuntime = createM1MemoryRagRuntime()
+
+function resolveMemoryRagSourceLabel(source: M1MemoryRagReport['retrievedSource']): string {
+  if (source === 'duckdb') {
+    return 'DuckDB'
+  }
+
+  if (source === 'hybrid') {
+    return 'DuckDB + 向量'
+  }
+
+  if (source === 'vector') {
+    return '向量'
+  }
+
+  return '内存'
+}
 const speechRuntime = createM1SpeechRuntime({
   cacheRepo: repos.speechCacheRepo,
 })
+
+function waitMs(delayMs: number): Promise<void> {
+  if (delayMs <= 0) {
+    return Promise.resolve()
+  }
+
+  return new Promise(resolve => setTimeout(resolve, delayMs))
+}
 
 export interface SelectedLifeVoiceAssetPackageDetail {
   assetPackage: LifeVoiceAssetPackage
@@ -1497,7 +1525,7 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
       statusMessage.value = [
         `已为 ${targetLife.displayName} 投递一条主动消息。`,
         `人格回归 ${personaRegression.score} 分。`,
-        `本轮候选召回来自 ${proactiveRagResult.retrievedSource === 'duckdb' ? 'DuckDB' : '内存'} 检索 + rerank，并已回写记忆与关系。`,
+        `本轮候选召回来自 ${resolveMemoryRagSourceLabel(proactiveRagResult.retrievedSource)} 检索 + rerank，并已回写记忆与关系。`,
         proactiveAutoCorrectionResult.applied ? '已自动应用最小人格纠偏。' : '',
       ].join('')
     }
@@ -2677,13 +2705,38 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
     }
 
     try {
+      const playbackPlan = resolveLifeSpeechPlaybackPlan({
+        baseRate: speechSettings.rate,
+        policy: decision.policy,
+        source: input.source,
+      })
+
+      await waitMs(playbackPlan.delayMs)
+
       await speechRuntime.play({
         lifeId: input.life.lifeId,
         messageId: targetId,
-        settings: speechSettings,
+        settings: {
+          ...speechSettings,
+          rate: playbackPlan.rate,
+        },
         targetId,
         text: assistantReplyText,
       }, handleSpeechPlaybackStateChange)
+
+      const speechPresenceEntry = createLifeSpeechPresenceMemoryEntry({
+        lifeId: input.life.lifeId,
+        plan: playbackPlan,
+        policy: decision.policy,
+        source: input.source,
+        sourceSessionId: input.task?.sessionId ?? null,
+        text: assistantReplyText,
+      })
+
+      if (speechPresenceEntry) {
+        await repos.privateMemoryRepo.append(speechPresenceEntry)
+        memoryEntries.value = sortByCreatedAt([...memoryEntries.value, speechPresenceEntry])
+      }
     }
     catch {
       // 自动播报失败不影响文本主链，错误信息已经通过状态回写。
@@ -3102,7 +3155,7 @@ export const useM1LifeWorkspaceStore = defineStore('m1-life-workspace', () => {
         `新增 ${refinedMemoryResult.createdEntries.length} 条提炼记忆，`,
         `合并 ${refinedMemoryResult.mergedEntries.length} 条已有记忆。`,
         `跳过 ${refinedMemoryResult.skippedDraftCount} 条低增量草稿。`,
-        `本轮候选召回来自 ${ragResult.retrievedSource === 'duckdb' ? 'DuckDB' : '内存'} 检索 + rerank。`,
+        `本轮候选召回来自 ${resolveMemoryRagSourceLabel(ragResult.retrievedSource)} 检索 + rerank。`,
       ].join('')
     }
     catch (error) {

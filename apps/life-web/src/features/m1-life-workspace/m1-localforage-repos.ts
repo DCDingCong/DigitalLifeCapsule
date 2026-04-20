@@ -26,7 +26,7 @@ import type {
   SpeechProviderKind,
   SpeechVoicePackSourceType,
   VoiceAssetPackageSourceType,
-} from '../../../../../packages/life-speech/src/index'
+} from '@digital-life-capsule/life-speech'
 import type { M1MemoryRecallAuditRecord } from './m1-recall-audit'
 import type { M1SpeechCacheRecord, M1SpeechCacheRepo } from './m1-speech-runtime'
 
@@ -51,14 +51,13 @@ import {
   parseRelationshipEventRecord,
   parseRelationshipStateRecord,
 } from '@digital-life-capsule/life-relationship'
-import localforage from 'localforage'
-
 import {
   speechAudioFormatValues,
   speechProviderKindValues,
   speechVoicePackSourceTypeValues,
   voiceAssetPackageSourceTypeValues,
-} from '../../../../../packages/life-speech/src/index'
+} from '@digital-life-capsule/life-speech'
+import localforage from 'localforage'
 import { parseM1MemoryRecallAuditRecord } from './m1-recall-audit'
 
 type LocalForageInstance = ReturnType<typeof localforage.createInstance>
@@ -285,6 +284,13 @@ function parseM1SpeechCacheRecord(input: unknown): M1SpeechCacheRecord {
     format: parseSpeechAudioFormat(record.format),
     lifeId: readRequiredStringField(record, 'lifeId'),
     messageId: readRequiredStringField(record, 'messageId'),
+    model: typeof record.model === 'string' ? record.model.trim() : '',
+    provider: typeof record.provider === 'string' && speechProviderKindValues.includes(record.provider as SpeechProviderKind)
+      ? parseSpeechProviderKind(record.provider)
+      : 'openai-compatible',
+    rate: typeof record.rate === 'number' && Number.isFinite(record.rate)
+      ? record.rate
+      : 1,
     textHash: readRequiredStringField(record, 'textHash'),
     voice: readRequiredStringField(record, 'voice'),
   }

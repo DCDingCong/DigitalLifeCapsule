@@ -608,6 +608,23 @@ export function inferRelationshipEventFromProactiveMessage(
     })
   }
 
+  if (input.trigger === 'timeline-check-in' && (currentStage === 'bonding' || currentStage === 'close')) {
+    return createRelationshipEvent({
+      counterpartId: input.counterpartId,
+      detail,
+      importanceScore,
+      intimacyDelta: interactionHold ? 0 : cadenceRestricted ? 1 : 2,
+      keywords: ['timeline-check-in', 'trust', 'steady presence'],
+      lifeId: input.lifeId,
+      repairDelta: -1,
+      sourceSessionId: input.sourceSessionId,
+      summary: '鏁板瓧鐢熷懡鍦ㄦ椂闂磋妭鐐逛富鍔ㄥ洖璋冧簡绋冲畾鍏崇郴涓殑鍘嗗彶閿氱偣锛屼絾浠嶄繚鎸佽交閲忋€?',
+      tensionDelta: -1,
+      trustDelta: interactionHold ? 0 : cadenceRestricted ? 2 : input.urgency === 'high' ? 4 : 3,
+      type: 'trust',
+    })
+  }
+
   return createRelationshipEvent({
     counterpartId: input.counterpartId,
     detail,

@@ -97,6 +97,26 @@ describe('life-core persona state calibration', () => {
       },
       {
         expectedMode: 'observing',
+        expectedStability: 'warming',
+        label: 'digest-follow-up-warm-relationship-stays-low-pressure',
+        options: {
+          proactiveContext: {
+            source: 'follow-up',
+            trigger: 'digest-follow-up',
+            urgency: 'medium',
+          },
+          relationshipState: {
+            lastEventType: 'bonding',
+            repairPressure: 8,
+            stage: 'close',
+            tensionScore: 14,
+          },
+        },
+        record: baseRecord,
+        userMessage: '继续承接上次那句要不要先和主管同步。',
+      },
+      {
+        expectedMode: 'observing',
         expectedStability: 'steady',
         label: 'scheduled-check-in-neutral-relationship-stays-light',
         options: {
@@ -154,6 +174,46 @@ describe('life-core persona state calibration', () => {
         },
         record: baseRecord,
         userMessage: '晚安，来做个轻量问候。',
+      },
+      {
+        expectedMode: 'observing',
+        expectedStability: 'warming',
+        label: 'scheduled-check-in-high-priority-close-relationship-still-stays-light',
+        options: {
+          proactiveContext: {
+            source: 'follow-up',
+            trigger: 'scheduled-check-in',
+            urgency: 'high',
+          },
+          relationshipState: {
+            lastEventType: 'bonding',
+            repairPressure: 5,
+            stage: 'close',
+            tensionScore: 10,
+          },
+        },
+        record: baseRecord,
+        userMessage: '这次问候优先级更高，但仍只轻轻确认一下你的近况。',
+      },
+      {
+        expectedMode: 'observing',
+        expectedStability: 'warming',
+        label: 'timeline-check-in-close-relationship-stays-restrained',
+        options: {
+          proactiveContext: {
+            source: 'scheduled',
+            trigger: 'timeline-check-in',
+            urgency: 'low',
+          },
+          relationshipState: {
+            lastEventType: 'bonding',
+            repairPressure: 6,
+            stage: 'close',
+            tensionScore: 12,
+          },
+        },
+        record: baseRecord,
+        userMessage: '今天刚好是一年前你第一次主动讲那次周会焦虑。',
       },
       {
         expectedMode: 'engaging',
@@ -217,7 +277,7 @@ describe('life-core persona state calibration', () => {
       },
     ])
 
-    expect(report.totalCount).toBe(10)
+    expect(report.totalCount).toBe(13)
     expect(report.mismatchCount).toBe(0)
     expect(report.accuracy).toBe(100)
   })

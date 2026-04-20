@@ -42,7 +42,121 @@ describe('presentation policy', () => {
     expect(buildPresentationPolicyPromptGuidance(policy)[0]).toContain('低压承接')
   })
 
-  it('splits hesitant replies into lighter segments', () => {
+  it('downgrades repair-window timeline callbacks from anchored to light to avoid forced recall', () => {
+    const life = createLifeRecord({
+      displayName: 'Repair Timeline Life',
+      summary: '用于验证修复窗口中的时间节点回调不会过硬。',
+    })
+    const policy = resolveLifePresentationPolicy({
+      interactionGovernance: {
+        allowedProactiveTriggers: ['memory-follow-up'],
+        bufferMode: 'repair',
+        eventTypes: ['repair-bid'],
+        inertiaHours: 12,
+        intimacyCap: 'slow',
+        irreversibleTraceWeight: 0.3,
+        refusalMode: 'soft',
+        riskLevel: 'medium',
+        summary: '修复窗口中。',
+        suppressedProactiveTriggers: ['scheduled-check-in', 'timeline-check-in'],
+        updatedAt: '2026-04-18T10:00:00.000Z',
+      },
+      life,
+      relationshipState: {
+        ...createDefaultRelationshipState({
+          lifeId: life.lifeId,
+        }),
+        stage: 'repairing',
+      },
+      task: {
+        attempts: 0,
+        createdAt: '2026-04-19T10:00:00.000Z',
+        lifeId: life.lifeId,
+        maxAttempts: 3,
+        nextRunAt: '2026-04-19T10:00:00.000Z',
+        reason: '修复窗口时间节点回调',
+        source: 'scheduled',
+        status: 'ready',
+        taskId: 'task-repair-timeline',
+        trigger: 'timeline-check-in',
+        updatedAt: '2026-04-19T10:00:00.000Z',
+        urgency: 'low',
+      },
+    })
+
+    expect(policy.callbackMode).toBe('light')
+    expect(policy.expressionDistance).toBe('softened')
+    expect(policy.pacingMode).toBe('repair-soft')
+  })
+
+  it('keeps warm timeline callbacks steady and anchored instead of sounding theatrically delayed', () => {
+    const life = createLifeRecord({
+      displayName: 'Warm Timeline Life',
+      summary: '用于验证稳定关系中的时间节点触达更自然。',
+    })
+    const policy = resolveLifePresentationPolicy({
+      life,
+      relationshipState: {
+        ...createDefaultRelationshipState({
+          lifeId: life.lifeId,
+        }),
+        stage: 'close',
+      },
+      task: {
+        attempts: 0,
+        createdAt: '2026-04-19T10:00:00.000Z',
+        lifeId: life.lifeId,
+        maxAttempts: 3,
+        nextRunAt: '2026-04-19T10:00:00.000Z',
+        reason: '稳定关系时间节点回调',
+        source: 'scheduled',
+        status: 'ready',
+        taskId: 'task-warm-timeline',
+        trigger: 'timeline-check-in',
+        updatedAt: '2026-04-19T10:00:00.000Z',
+        urgency: 'low',
+      },
+    })
+
+    expect(policy.pacingMode).toBe('steady')
+    expect(policy.callbackMode).toBe('anchored')
+    expect(policy.expressionDistance).toBe('direct')
+  })
+
+  it('keeps warm scheduled check-ins softened instead of drifting into direct intimacy', () => {
+    const life = createLifeRecord({
+      displayName: 'Warm Check-in Life',
+      summary: '用于验证常规问候的表达距离保持克制。',
+    })
+    const policy = resolveLifePresentationPolicy({
+      life,
+      relationshipState: {
+        ...createDefaultRelationshipState({
+          lifeId: life.lifeId,
+        }),
+        stage: 'close',
+      },
+      task: {
+        attempts: 0,
+        createdAt: '2026-04-19T10:00:00.000Z',
+        lifeId: life.lifeId,
+        maxAttempts: 3,
+        nextRunAt: '2026-04-19T10:00:00.000Z',
+        reason: '稳定关系常规问候',
+        source: 'scheduled',
+        status: 'ready',
+        taskId: 'task-warm-checkin',
+        trigger: 'scheduled-check-in',
+        updatedAt: '2026-04-19T10:00:00.000Z',
+        urgency: 'low',
+      },
+    })
+
+    expect(policy.callbackMode).toBe('light')
+    expect(policy.expressionDistance).toBe('softened')
+  })
+
+  it('keeps boundary-window hesitant replies in a single guarded segment', () => {
     const life = createLifeRecord({
       displayName: 'Split Life',
       summary: '用于验证流式分段策略。',
@@ -67,7 +181,51 @@ describe('presentation policy', () => {
     const slices = splitAssistantReplyWithPresentationPolicy('我在。我们先停在这里，如果你愿意，晚一点再接。', policy)
 
     expect(policy.pacingMode).toBe('hesitant')
-    expect(slices.length).toBeGreaterThan(1)
+    expect(policy.callbackMode).toBe('none')
+    expect(slices).toHaveLength(1)
+  })
+
+  it('turns guarded hesitant replies into a single leaving-space segment when callback is suppressed', () => {
+    const life = createLifeRecord({
+      displayName: 'Guarded Split Life',
+      summary: '用于验证边界窗口中的留白策略。',
+    })
+    const policy = resolveLifePresentationPolicy({
+      interactionGovernance: {
+        allowedProactiveTriggers: [],
+        bufferMode: 'cooldown',
+        eventTypes: ['repeated-escalation'],
+        inertiaHours: 8,
+        intimacyCap: 'hold',
+        irreversibleTraceWeight: 0.6,
+        refusalMode: 'firm',
+        riskLevel: 'high',
+        summary: '冷却窗口中。',
+        suppressedProactiveTriggers: ['cold-start', 'scheduled-check-in', 'session-reopen', 'timeline-check-in', 'digest-follow-up'],
+        updatedAt: '2026-04-18T10:00:00.000Z',
+      },
+      life,
+      task: {
+        attempts: 0,
+        createdAt: '2026-04-19T10:00:00.000Z',
+        lifeId: life.lifeId,
+        maxAttempts: 3,
+        nextRunAt: '2026-04-19T10:00:00.000Z',
+        reason: '冷却窗口轻量回应',
+        source: 'follow-up',
+        status: 'ready',
+        taskId: 'task-guarded-split',
+        trigger: 'memory-follow-up',
+        updatedAt: '2026-04-19T10:00:00.000Z',
+        urgency: 'low',
+      },
+    })
+
+    const slices = splitAssistantReplyWithPresentationPolicy('我在。我们先停在这里，等你愿意的时候再接。', policy)
+
+    expect(policy.callbackMode).toBe('none')
+    expect(policy.expressionDistance).toBe('implicit')
+    expect(slices).toHaveLength(1)
   })
 
   it('keeps auto play off by default and suppresses guarded windows', () => {
