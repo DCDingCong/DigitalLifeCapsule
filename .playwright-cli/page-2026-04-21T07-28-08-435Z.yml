@@ -1,0 +1,100 @@
+- main [ref=e19]:
+  - complementary [ref=e20]:
+    - generic [ref=e23]:
+      - paragraph [ref=e24]: Life Studio
+      - paragraph [ref=e25]: 数字生命正式后台
+    - navigation [ref=e26]:
+      - generic [ref=e27]:
+        - generic [ref=e28]: 后台模块
+        - generic [ref=e29]:
+          - button "控制台" [ref=e30] [cursor=pointer]:
+            - generic [ref=e31]: 控制台
+          - button "生命管理" [ref=e32] [cursor=pointer]:
+            - generic [ref=e33]: 生命管理
+          - button "配置中台" [ref=e34] [cursor=pointer]:
+            - generic [ref=e35]: 配置中台
+          - button "共享记忆" [ref=e36] [cursor=pointer]:
+            - generic [ref=e37]: 共享记忆
+          - button "用户关系" [ref=e38] [cursor=pointer]:
+            - generic [ref=e39]: 用户关系
+          - button "会话与主动消息" [ref=e40] [cursor=pointer]:
+            - generic [ref=e41]: 会话与主动消息
+          - button "发布中心" [ref=e42] [cursor=pointer]:
+            - generic [ref=e43]: 发布中心
+          - button "审计中心" [ref=e44] [cursor=pointer]:
+            - generic [ref=e45]: 审计中心
+    - generic [ref=e46]:
+      - generic [ref=e47]: A
+      - generic [ref=e48]:
+        - paragraph [ref=e49]: 后台管理员
+        - paragraph [ref=e50]: 后台管理员
+  - generic [ref=e51]:
+    - generic [ref=e52]:
+      - paragraph [ref=e53]: Life Studio / 控制台
+      - generic [ref=e54]:
+        - generic [ref=e55]: admin / 后台管理员
+        - button "退出后台" [ref=e56] [cursor=pointer]
+    - generic [ref=e57]:
+      - generic [ref=e59]:
+        - paragraph [ref=e60]: 正式后台工作流
+        - heading "控制台" [level=1] [ref=e61]
+        - paragraph [ref=e62]: 从这里总览后台当前状态，继续进入生命管理、配置中台、真实预览和发布回滚。
+      - generic [ref=e63]:
+        - generic [ref=e64]:
+          - heading "正式后台已经进入发布闭环阶段" [level=2] [ref=e65]
+          - paragraph [ref=e66]: 现在我们可以直接在后台完成生命对象维护、平台级配置发布、真实预览、整包发布和回滚。
+        - generic [ref=e67]:
+          - button "进入配置中台" [ref=e68] [cursor=pointer]
+          - button "创建虚拟生命" [ref=e69] [cursor=pointer]
+      - generic [ref=e70]:
+        - generic [ref=e71]:
+          - generic [ref=e72]:
+            - generic [ref=e74]:
+              - heading "核心指标" [level=2] [ref=e75]
+              - paragraph [ref=e76]: 先看生命草稿、已发布和在线状态，再决定下一步操作。
+            - generic [ref=e77]:
+              - article [ref=e78]:
+                - paragraph [ref=e79]: 生命总数
+                - paragraph [ref=e80]: "2"
+              - article [ref=e81]:
+                - paragraph [ref=e82]: 草稿生命
+                - paragraph [ref=e83]: "0"
+              - article [ref=e84]:
+                - paragraph [ref=e85]: 已发布生命
+                - paragraph [ref=e86]: "2"
+              - article [ref=e87]:
+                - paragraph [ref=e88]: 当前在线
+                - paragraph [ref=e89]: "2"
+          - generic [ref=e90]:
+            - generic [ref=e92]:
+              - heading "待发布生命" [level=2] [ref=e93]
+              - paragraph [ref=e94]: 这些生命仍处于草稿态，建议先进入预览或待发布包生成流程。
+            - generic [ref=e95]: 当前没有待发布的生命草稿。
+        - generic [ref=e96]:
+          - generic [ref=e97]:
+            - generic [ref=e99]:
+              - heading "最近编辑的生命" [level=2] [ref=e100]
+              - paragraph [ref=e101]: 优先继续最近改动过的生命对象。
+            - list [ref=e102]:
+              - listitem [ref=e103]:
+                - generic [ref=e104]:
+                  - paragraph [ref=e105]: 极光 Aurora
+                  - paragraph [ref=e106]: 已发布 / 在线
+                - button "继续处理" [ref=e107] [cursor=pointer]
+              - listitem [ref=e108]:
+                - generic [ref=e109]:
+                  - paragraph [ref=e110]: 森语 Mori
+                  - paragraph [ref=e111]: 已发布 / 在线
+                - button "继续处理" [ref=e112] [cursor=pointer]
+          - generic [ref=e113]:
+            - generic [ref=e115]:
+              - heading "最新审计留痕" [level=2] [ref=e116]
+              - paragraph [ref=e117]: 发布、预览、敏感读取和回滚都会在这里留下记录。
+            - list [ref=e118]:
+              - listitem [ref=e119]:
+                - generic [ref=e121]:
+                  - generic [ref=e122]:
+                    - paragraph [ref=e123]: 登录后台
+                    - generic [ref=e124]: 后台账号
+                  - paragraph [ref=e125]: admin-default / 2026/4/21 15:28:06
+                  - paragraph [ref=e126]: 后台管理员登录

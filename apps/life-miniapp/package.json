@@ -4,9 +4,22 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "build": "vite build",
+    "dev": "vite",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "@digital-life-capsule/life-customer-contracts": "workspace:*",
+    "@digital-life-capsule/life-hub-client": "workspace:*",
+    "vue": "^3.5.13",
+    "vue-router": "^4.5.0"
   },
   "devDependencies": {
-    "typescript": "^5.9.3"
+    "@types/node": "^22.15.3",
+    "@vitejs/plugin-vue": "^6.0.5",
+    "typescript": "^5.9.3",
+    "vite": "^8.0.8",
+    "vue-tsc": "^3.2.6"
   }
 }

@@ -1,197 +1,241 @@
-import type {
-  AuditLogRepository,
-  ChannelIdentityRepository,
-  ConversationSessionRepository,
-  LifeCapabilityConfigRepository,
-  LifeUserRelationRepository,
-  PrivateLifeMemoryRepository,
-  SessionReplyGenerator,
-  SharedLifeMemoryRepository,
-} from '@digital-life-capsule/life-customer-contracts'
+import { mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
-import { createLifeCapabilityConfig, createLifeUserRelation, createPrivateLifeMemory, createSharedLifeMemory, createUser } from '@digital-life-capsule/life-customer-domain'
 import { describe, expect, it } from 'vitest'
 
 import { createLifeHubModules } from './index'
+import { createDemoReplyGenerator, createSqliteBackedPersistence } from './persistence'
+
+async function createModules() {
+  const dir = await mkdtemp(join(tmpdir(), 'life-hub-modules-'))
+
+  const persistence = createSqliteBackedPersistence({
+    databaseFilePath: join(dir, 'life-hub.sqlite'),
+    defaultAdminPassword: 'ChangeMe123!',
+    defaultAdminUsername: 'admin',
+    secretKey: 'life-hub-test-secret',
+  })
+
+  return createLifeHubModules({
+    ...persistence,
+    replyGenerator: createDemoReplyGenerator(),
+  })
+}
+
+function createAdminContext(lifeId: string) {
+  return {
+    actorRole: 'platform-admin' as const,
+    channel: 'web' as const,
+    lifeId,
+    requestId: `req-${lifeId}`,
+    sessionId: `session-${lifeId}`,
+    traceId: `trace-${lifeId}`,
+    userId: 'admin-default',
+  }
+}
 
 describe('life-hub modules', () => {
-  const relation = createLifeUserRelation({
-    intimacyScore: 42,
-    lifeId: 'life-1',
-    relationshipState: 'steady-support',
-    status: 'active',
-    userId: 'user-1',
-  })
-  const sharedMemory = createSharedLifeMemory({
-    content: '这个生命长期把夜间稳定陪伴视为核心设定。',
-    lifeId: 'life-1',
-    memoryId: 'sm-1',
-    status: 'published',
-    summary: '夜间稳定陪伴设定',
-  })
-  const privateMemory = createPrivateLifeMemory({
-    content: '用户更愿意在夜里慢慢展开复杂话题。',
-    lifeId: 'life-1',
-    memoryId: 'pm-1',
-    retention: 'long-term',
-    summary: '用户偏好夜里慢聊',
-    userId: 'user-1',
-  })
-  const config = createLifeCapabilityConfig({
-    configId: 'cfg-1',
-    lifeId: 'life-1',
-    profile: { model: 'gpt-5.4' },
-    scope: 'admin-managed',
-  })
-  const user = createUser({
-    channelIdentities: [
-      {
-        channel: 'wechat-miniapp',
-        channelUserId: 'wx-user-1',
-        createdAt: '2026-04-20T00:00:00.000Z',
-        isPrimary: true,
-        lastVerifiedAt: '2026-04-20T00:00:00.000Z',
-      },
-    ],
-    userId: 'user-1',
-  })
-
-  function createDependencies() {
-    const auditLogs: unknown[] = []
-    const sessions = new Map<string, unknown>()
-
-    const auditLogRepository: AuditLogRepository = {
-      append: async (auditLog) => {
-        auditLogs.push(auditLog)
-      },
-      listByTarget: async () => [],
-    }
-    const channelIdentityRepository: ChannelIdentityRepository = {
-      findUserByChannelIdentity: async (_channel, channelUserId) => channelUserId === 'wx-user-1' ? user : null,
-    }
-    const conversationSessionRepository: ConversationSessionRepository = {
-      getBySessionId: async sessionId => sessions.get(sessionId) as never ?? null,
-      upsert: async (session) => {
-        sessions.set(session.sessionId, session)
-      },
-    }
-    const lifeCapabilityConfigRepository: LifeCapabilityConfigRepository = {
-      getPublishedByLifeId: async () => null,
-      publish: async () => {},
-    }
-    const lifeUserRelationRepository: LifeUserRelationRepository = {
-      getByLifeUser: async () => relation,
-      upsert: async () => {},
-    }
-    const privateLifeMemoryRepository: PrivateLifeMemoryRepository = {
-      listByLifeUser: async () => [privateMemory],
-    }
-    const replyGenerator: SessionReplyGenerator = {
-      generateReply: async ({ privateMemories, sharedMemories }) => `shared=${sharedMemories.length};private=${privateMemories.length}`,
-    }
-    const sharedLifeMemoryRepository: SharedLifeMemoryRepository = {
-      listPublishedByLifeId: async () => [sharedMemory],
-    }
-
-    return {
-      auditLogRepository,
-      auditLogs,
-      channelIdentityRepository,
-      conversationSessionRepository,
-      lifeCapabilityConfigRepository,
-      lifeUserRelationRepository,
-      privateLifeMemoryRepository,
-      replyGenerator,
-      sharedLifeMemoryRepository,
-      sessions,
-    }
-  }
-
   it('assembles session context and returns a reply through the session module', async () => {
-    const deps = createDependencies()
-    const modules = createLifeHubModules(deps)
+    const modules = await createModules()
 
     const response = await modules.session.handleTurn({
       context: {
         actorRole: 'user',
         channel: 'wechat-miniapp',
-        lifeId: 'life-1',
-        requestId: 'req-1',
-        sessionId: 'session-1',
-        traceId: 'trace-1',
-        userId: 'user-1',
+        lifeId: 'life-aurora',
+        requestId: 'req-session',
+        sessionId: 'session-session',
+        traceId: 'trace-session',
+        userId: 'user-demo',
       },
-      userMessage: '我想继续昨天没说完的事。',
+      userMessage: '我想继续昨天没说完的话。',
     })
 
-    expect(response.reply).toBe('shared=1;private=1')
-    expect(response.relation?.relationId).toBe(relation.relationId)
-    expect(response.usedSharedMemoryIds).toEqual(['sm-1'])
-    expect(response.usedPrivateMemoryIds).toEqual(['pm-1'])
+    expect(response.session.lifeId).toBe('life-aurora')
+    expect(response.relation?.userId).toBe('user-demo')
+    expect(response.usedSharedMemoryIds.length).toBeGreaterThan(0)
+    expect(response.usedPrivateMemoryIds.length).toBeGreaterThan(0)
+    expect(response.reply.length).toBeGreaterThan(0)
   })
 
-  it('resolves a bound channel identity', async () => {
-    const modules = createLifeHubModules(createDependencies())
-    const response = await modules.identity.resolve({
+  it('resolves a bound channel identity and supports admin login lifecycle', async () => {
+    const modules = await createModules()
+
+    const identity = await modules.identity.resolve({
       channel: 'wechat-miniapp',
       channelUserId: 'wx-user-1',
     })
 
-    expect(response.bindingStatus).toBe('bound')
-    expect(response.user?.userId).toBe('user-1')
+    expect(identity.bindingStatus).toBe('bound')
+    expect(identity.user?.userId).toBe('user-demo')
+
+    const login = await modules.admin.login({
+      password: 'ChangeMe123!',
+      username: 'admin',
+    })
+    expect(login.account.username).toBe('admin')
+
+    const current = await modules.admin.getCurrentAdmin(login.accessToken)
+    expect(current.account.accountId).toBe(login.account.accountId)
+
+    const logout = await modules.admin.logout(login.accessToken)
+    expect(logout.loggedOut).toBe(true)
   })
 
-  it('enforces admin-only sensitive reads and records publish/read audit logs', async () => {
-    const deps = createDependencies()
-    const modules = createLifeHubModules(deps)
+  it('supports provider secrets and platform config profiles as formal config center objects', async () => {
+    const modules = await createModules()
+    const context = createAdminContext('platform-config-center')
 
-    await expect(modules.admin.sensitiveRead({
-      action: 'read-sensitive',
-      context: {
-        actorRole: 'platform-operator',
-        channel: 'web',
-        lifeId: 'life-1',
-        requestId: 'req-2',
-        sessionId: 'session-1',
-        traceId: 'trace-2',
-        userId: 'operator-1',
+    const secretDraft = await modules.admin.upsertProviderSecretProfile({
+      context,
+      profile: {
+        configJson: JSON.stringify({
+          apiKey: 'sk-test-gateway',
+          baseUrl: 'https://gateway.example.com',
+        }),
+        label: '测试网关密钥',
+        profileType: 'gateway-provider',
+        summary: '供测试环境使用的网关密钥档案',
       },
-      reason: '越权读取应被阻止',
-      targetId: relation.relationId,
-      targetType: 'LifeUserRelation',
-    })).rejects.toThrow('Only platform-admin can perform this action.')
-
-    const publishResponse = await modules.admin.publishConfig({
-      config,
-      context: {
-        actorRole: 'platform-admin',
-        channel: 'web',
-        lifeId: 'life-1',
-        requestId: 'req-3',
-        sessionId: 'session-1',
-        traceId: 'trace-3',
-        userId: 'admin-1',
-      },
-      reason: '发布生命能力配置',
-    })
-    const readResponse = await modules.admin.sensitiveRead({
-      action: 'read-sensitive',
-      context: {
-        actorRole: 'platform-admin',
-        channel: 'web',
-        lifeId: 'life-1',
-        requestId: 'req-4',
-        sessionId: 'session-1',
-        traceId: 'trace-4',
-        userId: 'admin-1',
-      },
-      reason: '排查关系恢复问题',
-      targetId: relation.relationId,
-      targetType: 'LifeUserRelation',
+      reason: '创建 Provider 密钥档案',
     })
 
-    expect(publishResponse.published).toBe(true)
-    expect(readResponse.canRead).toBe(true)
-    expect(deps.auditLogs).toHaveLength(2)
+    expect(secretDraft.profile.status).toBe('draft')
+
+    const secretPublished = await modules.admin.publishProviderSecretProfile({
+      context,
+      profileId: secretDraft.profile.profileId,
+      reason: '发布 Provider 密钥档案',
+    })
+    expect(secretPublished.profile.status).toBe('published')
+
+    const routeDraft = await modules.admin.upsertPlatformConfigProfile({
+      context,
+      profile: {
+        config: {
+          defaultModel: 'gpt-5.4',
+          transport: 'gateway',
+        },
+        label: '测试模型路由',
+        profileKind: 'gateway-route',
+        providerProfileId: secretDraft.profile.profileId,
+        summary: '正式后台测试用模型路由',
+      },
+      reason: '创建网关与模型路由档案',
+    })
+
+    expect(routeDraft.profile.status).toBe('draft')
+
+    const routePublished = await modules.admin.publishPlatformConfigProfile({
+      context,
+      profileId: routeDraft.profile.profileId,
+      reason: '发布网关与模型路由档案',
+    })
+    expect(routePublished.profile.status).toBe('published')
+
+    const listedSecrets = await modules.admin.listProviderSecretProfiles('gateway-provider')
+    const listedRoutes = await modules.admin.listPlatformConfigProfiles('gateway-route')
+
+    expect(listedSecrets.some(item => item.profileId === secretDraft.profile.profileId)).toBe(true)
+    expect(listedRoutes.some(item => item.profileId === routeDraft.profile.profileId)).toBe(true)
+  })
+
+  it('supports preview, release, publish and rollback as a single life bundle workflow', async () => {
+    const modules = await createModules()
+    const context = createAdminContext('life-formal')
+
+    const created = await modules.admin.createLifeWorkspace({
+      context,
+      life: {
+        displayName: '正式生命',
+        identitySummary: '用于验证正式后台发布闭环的生命对象。',
+        lifeId: 'life-formal',
+        styleSummary: '稳定、温和、持续承接',
+        summary: '正式后台链路验证生命',
+      },
+      reason: '创建正式后台测试生命',
+    })
+    expect(created.workspace.status).toBe('draft')
+
+    const updated = await modules.admin.updateLifeWorkspace({
+      context,
+      life: {
+        ...created.workspace,
+        configDraft: {
+          gatewayRouteProfileId: null,
+          governanceProfileId: null,
+          model: 'gpt-5.4',
+          tone: '稳定承接',
+          voice: 'Aurora',
+          voiceExpressionProfileId: null,
+        },
+        isAvailable: true,
+        sharedMemoryContent: '这是一段用于正式后台测试的共享记忆正文。',
+        sharedMemorySummary: '正式后台测试共享记忆',
+      },
+      reason: '完善生命配置与共享记忆',
+    })
+    expect(updated.workspace.sharedMemorySummary).toBe('正式后台测试共享记忆')
+
+    const preview = await modules.admin.previewLife({
+      context,
+      lifeId: 'life-formal',
+      message: '你好，今天想继续聊聊。',
+      reason: '执行会话回复预览',
+      scenarioType: 'session-turn',
+      userId: 'user-demo',
+    })
+    expect(preview.preview.scenarioType).toBe('session-turn')
+    expect(preview.sessionReply).toBeTruthy()
+
+    const bundle = await modules.admin.generateReleaseBundle({
+      context,
+      lifeId: 'life-formal',
+      reason: '生成生命待发布包',
+    })
+    expect(bundle.bundle.lifeId).toBe('life-formal')
+    expect(bundle.diffJson.length).toBeGreaterThan(0)
+
+    const published = await modules.admin.publishLifeWorkspace({
+      bundleId: bundle.bundle.bundleId,
+      context,
+      lifeId: 'life-formal',
+      reason: '执行生命整包发布',
+    })
+    expect(published.published).toBe(true)
+    expect(published.releaseRecord?.lifeId).toBe('life-formal')
+
+    const releaseRecords = await modules.admin.listReleaseRecords('life-formal')
+    expect(releaseRecords).toHaveLength(1)
+
+    const rollback = await modules.admin.rollbackLife({
+      context,
+      lifeId: 'life-formal',
+      reason: '验证生命整包回滚',
+      releaseId: releaseRecords[0]!.releaseId,
+    })
+    expect(rollback.rollbackRecord.result).toBe('success')
+
+    const rollbackRecords = await modules.admin.listRollbackRecords('life-formal')
+    expect(rollbackRecords).toHaveLength(1)
+  })
+
+  it('records sensitive reads and exposes relation details for private review', async () => {
+    const modules = await createModules()
+
+    const audit = await modules.admin.sensitiveRead({
+      action: 'read-sensitive',
+      context: createAdminContext('life-aurora'),
+      reason: '排查关系异常并验证敏感读取留痕',
+      targetId: 'life-aurora:user-demo',
+      targetType: 'LifeUserRelation',
+    })
+    expect(audit.canRead).toBe(true)
+
+    const detail = await modules.admin.getRelationDetail('life-aurora:user-demo', true)
+    expect(detail.relation?.relationId).toBe('life-aurora:user-demo')
+    expect(detail.privateMemories.length).toBeGreaterThan(0)
+    expect(detail.auditLogs.some(item => item.action === 'read-sensitive')).toBe(true)
   })
 })

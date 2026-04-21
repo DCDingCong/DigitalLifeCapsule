@@ -12,14 +12,26 @@
 
 ## 怎么用
 
-- 通过 `src/index.ts` 创建模块集合
-- 为各模块注入仓储实现和回复生成器
-- 由前台入口、后台入口或后续 HTTP / RPC 适配层调用
+- 开发启动：`pnpm dev:hub`
+- 构建服务：`pnpm --filter @digital-life-capsule/life-hub build`
+- 运行服务：`pnpm --filter @digital-life-capsule/life-hub start`
+- 默认提供：
+  - `GET /health`
+  - `GET /api/v1/lives`
+  - `POST /api/v1/identity/resolve`
+  - `POST /api/v1/relations/read`
+  - `POST /api/v1/memories/read`
+  - `POST /api/v1/sessions/turn`
+  - `GET /api/v1/admin/config/:lifeId`
+  - `POST /api/v1/admin/publish-config`
+  - `POST /api/v1/admin/sensitive-read`
+  - `GET /api/v1/admin/audit-logs`
+- 当前内置文件持久化适配和演示数据，足够支撑预发布联调
 
 ## 何时使用
 
 - 需要服务化会话编排、后台敏感访问与统一审计时
-- 需要把多端入口接到统一客户化契约时
+- 需要把 `life-miniapp`、`life-studio` 或后续 Web / Desktop 壳层接到统一客户化契约时
 
 ## 何时不要使用
 

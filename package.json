@@ -9,9 +9,15 @@
     "node": ">=22.0.0"
   },
   "scripts": {
+    "build": "pnpm -r --if-present build",
+    "dev:hub": "pnpm --filter @digital-life-capsule/life-hub dev",
+    "dev:miniapp": "pnpm --filter @digital-life-capsule/life-miniapp dev",
+    "dev:studio": "pnpm --filter @digital-life-capsule/life-studio dev",
     "dev:web": "pnpm --filter @digital-life-capsule/life-web dev",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
+    "preprod:build": "pnpm --filter @digital-life-capsule/life-hub build && pnpm --filter @digital-life-capsule/life-miniapp build && pnpm --filter @digital-life-capsule/life-studio build",
+    "preprod:start": "node ./scripts/preprod-up.mjs",
     "test": "vitest run",
     "typecheck": "pnpm -r --if-present typecheck"
   },

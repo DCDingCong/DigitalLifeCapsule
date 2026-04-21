@@ -1,0 +1,41 @@
+services:
+  - type: web
+    name: digital-life-hub-preprod
+    env: node
+    plan: starter
+    rootDir: .
+    disk:
+      name: life-hub-data
+      mountPath: /var/data
+      sizeGB: 1
+    buildCommand: pnpm install --frozen-lockfile && pnpm --filter @digital-life-capsule/life-hub build
+    startCommand: pnpm --filter @digital-life-capsule/life-hub start
+    envVars:
+      - key: LIFE_HUB_HOST
+        value: 0.0.0.0
+      - key: LIFE_HUB_DATABASE_FILE
+        value: /var/data/life-hub.sqlite
+      - key: LIFE_HUB_ADMIN_USERNAME
+        value: admin
+      - key: LIFE_HUB_ADMIN_PASSWORD
+        sync: false
+      - key: LIFE_HUB_SECRET_KEY
+        sync: false
+
+  - type: static
+    name: digital-life-miniapp-preprod
+    rootDir: .
+    buildCommand: pnpm install --frozen-lockfile && pnpm --filter @digital-life-capsule/life-miniapp build
+    staticPublishPath: apps/life-miniapp/dist
+    envVars:
+      - key: VITE_API_BASE_URL
+        sync: false
+
+  - type: static
+    name: digital-life-studio-preprod
+    rootDir: .
+    buildCommand: pnpm install --frozen-lockfile && pnpm --filter @digital-life-capsule/life-studio build
+    staticPublishPath: apps/life-studio/dist
+    envVars:
+      - key: VITE_API_BASE_URL
+        sync: false

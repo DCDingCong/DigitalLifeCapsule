@@ -12,14 +12,20 @@
 
 ## 怎么用
 
-- 从 `src/` 导入首发接入包、端侧范围和回流规则
-- 后续由小程序壳层或页面层承接这些定义
-- 与 `life-customer-contracts`、`life-hub` 和 `life-studio` 协同完成端侧接入
+- 开发启动：`pnpm dev:miniapp`
+- 构建页面：`pnpm --filter @digital-life-capsule/life-miniapp build`
+- 预览页面：`pnpm --filter @digital-life-capsule/life-miniapp preview`
+- 当前已经具备：
+  - 登录页
+  - 生命目录页
+  - 会话页
+  - 最近回流恢复
+- 通过 `@digital-life-capsule/life-hub-client` 接入真实 `life-hub` 服务
 
 ## 何时使用
 
 - 需要实现微信小程序首发主路径时
-- 需要定义首发端最小能力集和通知约束时
+- 需要把统一登录、生命目录、会话和回流链路跑成真实前台壳层时
 
 ## 何时不要使用
 

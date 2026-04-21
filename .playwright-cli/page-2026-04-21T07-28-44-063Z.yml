@@ -1,0 +1,105 @@
+- main [ref=e127]:
+  - complementary [ref=e128]:
+    - generic [ref=e131]:
+      - paragraph [ref=e132]: Life Studio
+      - paragraph [ref=e133]: 数字生命正式后台
+    - navigation [ref=e134]:
+      - generic [ref=e135]:
+        - generic [ref=e136]: 后台模块
+        - generic [ref=e137]:
+          - button "控制台" [ref=e138] [cursor=pointer]:
+            - generic [ref=e139]: 控制台
+          - button "生命管理" [ref=e140] [cursor=pointer]:
+            - generic [ref=e141]: 生命管理
+          - button "配置中台" [ref=e142] [cursor=pointer]:
+            - generic [ref=e143]: 配置中台
+          - button "共享记忆" [ref=e144] [cursor=pointer]:
+            - generic [ref=e145]: 共享记忆
+          - button "用户关系" [ref=e146] [cursor=pointer]:
+            - generic [ref=e147]: 用户关系
+          - button "会话与主动消息" [ref=e148] [cursor=pointer]:
+            - generic [ref=e149]: 会话与主动消息
+          - button "发布中心" [ref=e150] [cursor=pointer]:
+            - generic [ref=e151]: 发布中心
+          - button "审计中心" [ref=e152] [cursor=pointer]:
+            - generic [ref=e153]: 审计中心
+    - generic [ref=e154]:
+      - generic [ref=e155]: A
+      - generic [ref=e156]:
+        - paragraph [ref=e157]: 后台管理员
+        - paragraph [ref=e158]: 后台管理员
+  - generic [ref=e159]:
+    - generic [ref=e160]:
+      - paragraph [ref=e161]: Life Studio / 配置中台
+      - generic [ref=e162]:
+        - generic [ref=e163]: admin / 后台管理员
+        - button "退出后台" [ref=e164] [cursor=pointer]
+    - generic [ref=e165]:
+      - generic [ref=e167]:
+        - paragraph [ref=e168]: 正式后台工作流
+        - heading "配置中台" [level=1] [ref=e169]
+        - paragraph [ref=e170]: 配置中台统一托管 Provider 密钥、网关路由、语音与治理模板，生命只能引用已发布档案。
+      - generic [ref=e171]:
+        - generic [ref=e173]:
+          - heading "正式版配置结构" [level=2] [ref=e174]
+          - paragraph [ref=e175]: 这里不再把配置视作单个生命表单，而是统一维护平台级档案，再由生命引用。
+        - generic [ref=e176]:
+          - article [ref=e177]:
+            - paragraph [ref=e178]: Provider 密钥档案
+            - paragraph [ref=e179]: "3"
+          - article [ref=e180]:
+            - paragraph [ref=e181]: 平台配置档案
+            - paragraph [ref=e182]: "3"
+          - article [ref=e183]:
+            - paragraph [ref=e184]: 已发布 Provider
+            - paragraph [ref=e185]: "3"
+          - article [ref=e186]:
+            - paragraph [ref=e187]: 已发布平台配置
+            - paragraph [ref=e188]: "3"
+      - generic [ref=e189]:
+        - generic [ref=e190]:
+          - generic [ref=e191]:
+            - generic [ref=e192]:
+              - heading "Provider 与密钥档案" [level=2] [ref=e193]
+              - paragraph [ref=e194]: 统一托管模型、语音、网关等敏感凭据。
+            - button "进入管理" [ref=e195] [cursor=pointer]
+          - list [ref=e196]:
+            - listitem [ref=e197]:
+              - generic [ref=e198]:
+                - paragraph [ref=e199]: 默认模型凭据
+                - paragraph [ref=e200]: 模型服务 / 平台默认模型调用凭据
+              - generic [ref=e201]: 已发布
+            - listitem [ref=e202]:
+              - generic [ref=e203]:
+                - paragraph [ref=e204]: 默认语音凭据
+                - paragraph [ref=e205]: 语音服务 / 平台默认语音调用凭据
+              - generic [ref=e206]: 已发布
+            - listitem [ref=e207]:
+              - generic [ref=e208]:
+                - paragraph [ref=e209]: 默认网关凭据
+                - paragraph [ref=e210]: 网关服务 / 平台默认网关凭据
+              - generic [ref=e211]: 已发布
+        - generic [ref=e212]:
+          - generic [ref=e214]:
+            - heading "平台配置档案" [level=2] [ref=e215]
+            - paragraph [ref=e216]: 维护网关与模型路由、语音表达、治理与主动策略模板。
+          - list [ref=e217]:
+            - listitem [ref=e218]:
+              - generic [ref=e219]:
+                - paragraph [ref=e220]: 默认模型路由
+                - paragraph [ref=e221]: 网关与模型路由 / 平台默认聊天模型路由
+              - generic [ref=e222]: 已发布
+            - listitem [ref=e223]:
+              - generic [ref=e224]:
+                - paragraph [ref=e225]: 默认语音与表达
+                - paragraph [ref=e226]: 语音与表达档案 / 平台默认语音与表达模板
+              - generic [ref=e227]: 已发布
+            - listitem [ref=e228]:
+              - generic [ref=e229]:
+                - paragraph [ref=e230]: 默认治理模板
+                - paragraph [ref=e231]: 治理与主动策略模板 / 平台默认治理与主动策略模板
+              - generic [ref=e232]: 已发布
+          - generic [ref=e233]:
+            - button "网关与模型路由" [ref=e234] [cursor=pointer]
+            - button "语音与表达档案" [ref=e235] [cursor=pointer]
+            - button "治理与主动策略模板" [ref=e236] [cursor=pointer]

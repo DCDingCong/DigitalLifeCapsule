@@ -12,14 +12,20 @@
 
 ## 怎么用
 
-- 从 `src/` 导入后台导航、页面包、权限矩阵和流程定义
-- 后续由页面层或路由层承接这些后台定义
-- 与 `life-customer-contracts`、`life-hub` 协同形成后台读写链路
+- 开发启动：`pnpm dev:studio`
+- 构建后台：`pnpm --filter @digital-life-capsule/life-studio build`
+- 预览后台：`pnpm --filter @digital-life-capsule/life-studio preview`
+- 当前已经具备：
+  - 后台登录页
+  - 生命与配置联调面板
+  - 敏感读取与审计联调面板
+  - 后台导航包和字段权限表展示
+- 通过 `@digital-life-capsule/life-hub-client` 接入真实 `life-hub` 服务
 
 ## 何时使用
 
 - 需要平台运营或平台管理员进入正式后台时
-- 需要定义后台菜单、字段权限和发布审批流程时
+- 需要把后台配置发布、敏感读取和审计查看跑成真实后台壳层时
 
 ## 何时不要使用
 

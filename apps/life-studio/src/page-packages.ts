@@ -1,23 +1,35 @@
 export type StudioPagePackageId
-  = | 'audit-sensitive-access'
-    | 'config-gateway'
+  = | 'dashboard'
     | 'life-management'
-    | 'proactive-strategy-management'
-    | 'shared-memory-management'
+    | 'config-center'
+    | 'shared-memory'
+    | 'relations'
+    | 'sessions'
+    | 'publish-center'
+    | 'audit-center'
 
 export type StudioPageId
-  = | 'audit-log-list'
-    | 'gateway-config-detail'
-    | 'gateway-config-list'
-    | 'life-detail'
+  = | 'dashboard-home'
     | 'life-list'
-    | 'life-publish-history'
-    | 'private-relation-review'
-    | 'private-memory-review'
-    | 'proactive-strategy-detail'
-    | 'proactive-strategy-list'
-    | 'shared-memory-detail'
+    | 'life-detail'
+    | 'life-create'
+    | 'life-availability'
     | 'shared-memory-list'
+    | 'shared-memory-detail'
+    | 'relation-list'
+    | 'relation-detail'
+    | 'session-list'
+    | 'config-center-home'
+    | 'provider-secret-list'
+    | 'model-route-list'
+    | 'voice-profile-list'
+    | 'governance-profile-list'
+    | 'preview'
+    | 'publish-center-home'
+    | 'release-record-list'
+    | 'rollback-record-list'
+    | 'rollback-execute'
+    | 'audit-log-list'
 
 export interface StudioPageDefinition {
   id: StudioPageId
@@ -27,58 +39,79 @@ export interface StudioPageDefinition {
 
 export interface StudioPagePackageDefinition {
   id: StudioPagePackageId
-  observerFirst: boolean
   pages: StudioPageDefinition[]
   summary: string
 }
 
 export const STUDIO_PAGE_PACKAGES: StudioPagePackageDefinition[] = [
   {
+    id: 'dashboard',
+    pages: [
+      { id: 'dashboard-home', path: '/dashboard', summary: '查看后台总览、待办事项与最近动态。' },
+    ],
+    summary: '后台管理员控制台首页。',
+  },
+  {
     id: 'life-management',
-    observerFirst: true,
     pages: [
-      { id: 'life-list', path: '/lives', summary: '生命列表与状态概览' },
-      { id: 'life-detail', path: '/lives/:lifeId', summary: '生命详情与基础展示资料' },
-      { id: 'life-publish-history', path: '/lives/:lifeId/releases', summary: '生命发布、审批与回滚历史' },
+      { id: 'life-list', path: '/lives', summary: '查看全部生命对象和当前状态。' },
+      { id: 'life-create', path: '/lives/new', summary: '创建新的虚拟生命草稿。' },
+      { id: 'life-detail', path: '/lives/:lifeId', summary: '编辑生命资料、共享记忆草稿与生命级配置。' },
+      { id: 'life-availability', path: '/lives/:lifeId/availability', summary: '管理生命上下线与对外可用状态。' },
     ],
-    summary: '管理生命展示信息、状态和发布历史',
+    summary: '管理生命对象、草稿与上线状态。',
   },
   {
-    id: 'shared-memory-management',
-    observerFirst: true,
+    id: 'config-center',
     pages: [
-      { id: 'shared-memory-list', path: '/shared-memory', summary: '共享记忆列表与版本状态' },
-      { id: 'shared-memory-detail', path: '/shared-memory/:memoryId', summary: '共享记忆详情与发布记录' },
+      { id: 'config-center-home', path: '/config-center', summary: '查看配置中台总览与正式发布状态。' },
+      { id: 'provider-secret-list', path: '/config-center/provider-secrets', summary: '维护 Provider 与密钥档案。' },
+      { id: 'model-route-list', path: '/config-center/model-routes', summary: '维护网关与模型路由档案。' },
+      { id: 'voice-profile-list', path: '/config-center/voice-profiles', summary: '维护语音与表达档案。' },
+      { id: 'governance-profile-list', path: '/config-center/governance', summary: '维护治理与主动策略模板。' },
     ],
-    summary: '维护生命本体共享记忆与稳定背景设定',
+    summary: '统一管理平台级配置档案。',
   },
   {
-    id: 'proactive-strategy-management',
-    observerFirst: true,
+    id: 'shared-memory',
     pages: [
-      { id: 'proactive-strategy-list', path: '/proactive-strategies', summary: '主动策略列表与当前运行摘要' },
-      { id: 'proactive-strategy-detail', path: '/proactive-strategies/:strategyId', summary: '主动策略详情与节奏配置' },
+      { id: 'shared-memory-list', path: '/shared-memories', summary: '查看生命级共享记忆列表。' },
+      { id: 'shared-memory-detail', path: '/shared-memories/:memoryId', summary: '查看共享记忆详情与发布状态。' },
     ],
-    summary: '维护主动消息、节奏与表现策略',
+    summary: '管理生命本体共享记忆。',
   },
   {
-    id: 'config-gateway',
-    observerFirst: false,
+    id: 'relations',
     pages: [
-      { id: 'gateway-config-list', path: '/configs', summary: '模型与网关配置列表' },
-      { id: 'gateway-config-detail', path: '/configs/:configId', summary: '模型、网关与治理配置详情' },
+      { id: 'relation-list', path: '/relations', summary: '查看用户关系列表与敏感风险提示。' },
+      { id: 'relation-detail', path: '/relations/:relationId', summary: '查看关系详情、私有记忆与敏感复核。' },
     ],
-    summary: '维护模型、网关与高风险公共配置',
+    summary: '管理用户关系与私有记忆复核。',
   },
   {
-    id: 'audit-sensitive-access',
-    observerFirst: true,
+    id: 'sessions',
     pages: [
-      { id: 'audit-log-list', path: '/audit-logs', summary: '审计记录总览与检索' },
-      { id: 'private-memory-review', path: '/audit-logs/private-memory/:targetId', summary: '私有记忆敏感访问复核' },
-      { id: 'private-relation-review', path: '/audit-logs/private-relation/:targetId', summary: '私有关系敏感访问复核' },
+      { id: 'session-list', path: '/sessions', summary: '查看会话、主动消息与运行观察。' },
+      { id: 'preview', path: '/preview/:lifeId', summary: '执行真实链路预览并查看输出。' },
     ],
-    summary: '记录并复核敏感访问、审批和回滚行为',
+    summary: '查看会话、主动消息与真实预览。',
+  },
+  {
+    id: 'publish-center',
+    pages: [
+      { id: 'publish-center-home', path: '/publish-center', summary: '生成待发布包并执行发布。' },
+      { id: 'release-record-list', path: '/release-records/:lifeId', summary: '查看生命发布记录与差异。' },
+      { id: 'rollback-record-list', path: '/rollback-records/:lifeId', summary: '查看生命回滚记录与结果。' },
+      { id: 'rollback-execute', path: '/rollback-execute/:lifeId/:releaseId', summary: '执行生命整包回滚。' },
+    ],
+    summary: '完成发布、记录与回滚闭环。',
+  },
+  {
+    id: 'audit-center',
+    pages: [
+      { id: 'audit-log-list', path: '/audit-center', summary: '查看后台审计留痕与敏感操作。' },
+    ],
+    summary: '查看审计与敏感操作留痕。',
   },
 ]
 

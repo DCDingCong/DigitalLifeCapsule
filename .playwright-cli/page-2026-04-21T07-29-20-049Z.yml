@@ -1,0 +1,100 @@
+- main [ref=e237]:
+  - complementary [ref=e238]:
+    - generic [ref=e241]:
+      - paragraph [ref=e242]: Life Studio
+      - paragraph [ref=e243]: 数字生命正式后台
+    - navigation [ref=e244]:
+      - generic [ref=e245]:
+        - generic [ref=e246]: 后台模块
+        - generic [ref=e247]:
+          - button "控制台" [ref=e248] [cursor=pointer]:
+            - generic [ref=e249]: 控制台
+          - button "生命管理" [ref=e250] [cursor=pointer]:
+            - generic [ref=e251]: 生命管理
+          - button "配置中台" [ref=e252] [cursor=pointer]:
+            - generic [ref=e253]: 配置中台
+          - button "共享记忆" [ref=e254] [cursor=pointer]:
+            - generic [ref=e255]: 共享记忆
+          - button "用户关系" [ref=e256] [cursor=pointer]:
+            - generic [ref=e257]: 用户关系
+          - button "会话与主动消息" [ref=e258] [cursor=pointer]:
+            - generic [ref=e259]: 会话与主动消息
+          - button "发布中心" [ref=e260] [cursor=pointer]:
+            - generic [ref=e261]: 发布中心
+          - button "审计中心" [ref=e262] [cursor=pointer]:
+            - generic [ref=e263]: 审计中心
+    - generic [ref=e264]:
+      - generic [ref=e265]: A
+      - generic [ref=e266]:
+        - paragraph [ref=e267]: 后台管理员
+        - paragraph [ref=e268]: 后台管理员
+  - generic [ref=e269]:
+    - generic [ref=e270]:
+      - paragraph [ref=e271]: Life Studio / 配置中台
+      - generic [ref=e272]:
+        - generic [ref=e273]: admin / 后台管理员
+        - button "退出后台" [ref=e274] [cursor=pointer]
+    - generic [ref=e275]:
+      - generic [ref=e277]:
+        - paragraph [ref=e278]: 正式后台工作流
+        - heading "Provider 与密钥档案" [level=1] [ref=e279]
+        - paragraph [ref=e280]: 统一托管模型、语音、网关等敏感凭据，生命只能引用已发布档案，不直接持有密钥。
+      - generic [ref=e281]:
+        - generic [ref=e282]:
+          - generic [ref=e284]:
+            - heading "新建 Provider 与密钥档案" [level=2] [ref=e285]
+            - paragraph [ref=e286]: 首版采用后台集中托管，配置以 JSON 形式录入并加密存储。
+          - generic [ref=e287]:
+            - generic [ref=e288]:
+              - generic [ref=e289]: 档案名称
+              - textbox "档案名称" [ref=e290]
+            - generic [ref=e291]:
+              - generic [ref=e292]: Provider 类型
+              - combobox "Provider 类型" [ref=e293]:
+                - option "模型服务" [selected]
+                - option "语音服务"
+                - option "网关服务"
+            - generic [ref=e294]:
+              - generic [ref=e295]: 摘要
+              - textbox "摘要" [ref=e296]
+            - generic [ref=e297]:
+              - generic [ref=e298]: 密钥配置 JSON
+              - textbox "密钥配置 JSON" [ref=e299]: "{ \"apiKey\": \"\" }"
+          - generic [ref=e300]:
+            - button "创建草稿" [ref=e301] [cursor=pointer]
+            - button "重置表单" [ref=e302] [cursor=pointer]
+        - generic [ref=e303]:
+          - generic [ref=e305]:
+            - heading "已有档案" [level=2] [ref=e306]
+            - paragraph [ref=e307]: 支持编辑、发布和归档，生命只引用已发布版本。
+          - list [ref=e308]:
+            - listitem [ref=e309]:
+              - generic [ref=e310]:
+                - paragraph [ref=e311]: 默认模型凭据
+                - paragraph [ref=e312]: 模型服务 / 平台默认模型调用凭据
+                - paragraph [ref=e313]: 状态：已发布
+              - generic [ref=e314]: "{ \"apiKey\": \"sk****el\", \"baseUrl\": \"ht****v1\" }"
+              - generic [ref=e315]:
+                - button "编辑" [ref=e316] [cursor=pointer]
+                - button "发布" [ref=e317] [cursor=pointer]
+                - button "归档" [ref=e318] [cursor=pointer]
+            - listitem [ref=e319]:
+              - generic [ref=e320]:
+                - paragraph [ref=e321]: 默认语音凭据
+                - paragraph [ref=e322]: 语音服务 / 平台默认语音调用凭据
+                - paragraph [ref=e323]: 状态：已发布
+              - generic [ref=e324]: "{ \"apiKey\": \"sk****ce\", \"endpoint\": \"ht****io\" }"
+              - generic [ref=e325]:
+                - button "编辑" [ref=e326] [cursor=pointer]
+                - button "发布" [ref=e327] [cursor=pointer]
+                - button "归档" [ref=e328] [cursor=pointer]
+            - listitem [ref=e329]:
+              - generic [ref=e330]:
+                - paragraph [ref=e331]: 默认网关凭据
+                - paragraph [ref=e332]: 网关服务 / 平台默认网关凭据
+                - paragraph [ref=e333]: 状态：已发布
+              - generic [ref=e334]: "{ \"gatewayKey\": \"gw****ub\", \"gatewayUrl\": \"ht****al\" }"
+              - generic [ref=e335]:
+                - button "编辑" [ref=e336] [cursor=pointer]
+                - button "发布" [ref=e337] [cursor=pointer]
+                - button "归档" [ref=e338] [cursor=pointer]

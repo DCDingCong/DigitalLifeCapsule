@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  findMiniappLifeLabel,
+  formatMiniappSavedAt,
+  getMiniappBoundaryStateLabel,
+  getMiniappHealthStatusLabel,
+  getMiniappRelationStateLabel,
+} from './display'
+import {
   C9_ROLLOUT_ORDER,
   CHANNEL_SESSION_RECOVERY_POLICY,
   createMiniappLaunchPackage,
@@ -42,6 +49,19 @@ describe('life-miniapp launch package', () => {
       '账号与通知设置对齐',
       '后台运营入口',
     ])
+  })
+})
+
+describe('life-miniapp display labels', () => {
+  it('renders relation, boundary and health values as Chinese-friendly labels', () => {
+    expect(getMiniappRelationStateLabel('steady-support')).toBe('稳定陪伴')
+    expect(getMiniappBoundaryStateLabel('warm')).toBe('温和开放')
+    expect(getMiniappHealthStatusLabel('ok')).toBe('服务正常')
+  })
+
+  it('formats stored session display with life label and local time', () => {
+    expect(findMiniappLifeLabel('life-aurora', [])).toBe('极光 Aurora')
+    expect(formatMiniappSavedAt('2026-04-21T12:34:56.000Z')).toMatch(/\d{2}\/\d{2}/)
   })
 })
 

@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest'
 import {
   createRequestContext,
   LIFE_HUB_MODULE_CONTRACTS,
+  parseAdminCreateLifeWorkspaceRequest,
+  parseAdminPublishLifeWorkspaceRequest,
   parseAdminSensitiveReadRequest,
+  parseAdminUpdateLifeWorkspaceRequest,
   parseIdentityResolveRequest,
   parseMemoryReadRequest,
   parseRelationReadRequest,
@@ -61,6 +64,61 @@ describe('life-customer-contracts request context and contracts', () => {
 
     expect(identity.channel).toBe('web')
     expect(adminRead.context.actorRole).toBe('platform-admin')
+  })
+
+  it('validates admin life workspace create, update and publish requests', () => {
+    const createRequest = parseAdminCreateLifeWorkspaceRequest({
+      context: {
+        ...context,
+        actorRole: 'platform-admin',
+      },
+      life: {
+        displayName: '极光 Aurora',
+        identitySummary: '夜间稳定陪伴型生命',
+        lifeId: 'life-aurora',
+        styleSummary: '温和、稳定、克制',
+        summary: '擅长夜间长对话的数字生命。',
+      },
+      reason: '创建生命草稿',
+    })
+    const updateRequest = parseAdminUpdateLifeWorkspaceRequest({
+      context: {
+        ...context,
+        actorRole: 'platform-admin',
+      },
+      life: {
+        configDraft: {
+          model: 'gpt-5.4',
+          tone: '温和稳定',
+          voice: 'Aurora',
+        },
+        createdAt: '2026-04-21T00:00:00.000Z',
+        displayName: '极光 Aurora',
+        identitySummary: '夜间稳定陪伴型生命',
+        isAvailable: true,
+        lastPublishedAt: null,
+        lifeId: 'life-aurora',
+        sharedMemoryContent: '生命偏好延续未说完的话题。',
+        sharedMemorySummary: '夜间陪伴设定',
+        status: 'draft',
+        styleSummary: '温和、稳定、克制',
+        summary: '擅长夜间长对话的数字生命。',
+        updatedAt: '2026-04-21T00:00:00.000Z',
+      },
+      reason: '更新生命草稿',
+    })
+    const publishRequest = parseAdminPublishLifeWorkspaceRequest({
+      context: {
+        ...context,
+        actorRole: 'platform-admin',
+      },
+      lifeId: 'life-aurora',
+      reason: '发布生命',
+    })
+
+    expect(createRequest.life.lifeId).toBe('life-aurora')
+    expect(updateRequest.life.configDraft.model).toBe('gpt-5.4')
+    expect(publishRequest.lifeId).toBe('life-aurora')
   })
 })
 

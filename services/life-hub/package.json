@@ -2,9 +2,12 @@
   "name": "@digital-life-capsule/life-hub",
   "type": "module",
   "version": "0.1.0",
-  "main": "./src/index.ts",
-  "types": "./src/index.ts",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsx watch src/bin/run.ts api",
+    "start": "node ./dist/bin/run.js api",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
@@ -12,6 +15,8 @@
     "@digital-life-capsule/life-customer-domain": "workspace:*"
   },
   "devDependencies": {
+    "@types/node": "^22.15.3",
+    "tsx": "^4.20.6",
     "typescript": "^5.9.3"
   }
 }
