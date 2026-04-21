@@ -24,6 +24,25 @@ importers:
         specifier: ^4.1.4
         version: 4.1.4(@types/node@22.19.17)(vite@8.0.8(@types/node@22.19.17)(jiti@2.6.1)(yaml@2.8.3))
 
+  apps/life-miniapp:
+    devDependencies:
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  apps/life-studio:
+    dependencies:
+      '@digital-life-capsule/life-customer-contracts':
+        specifier: workspace:*
+        version: link:../../packages/life-customer-contracts
+      '@digital-life-capsule/life-customer-domain':
+        specifier: workspace:*
+        version: link:../../packages/life-customer-domain
+    devDependencies:
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   apps/life-web:
     dependencies:
       '@digital-life-capsule/life-core':
@@ -96,6 +115,19 @@ importers:
 
   packages/life-core:
     dependencies:
+      valibot:
+        specifier: ^1.3.1
+        version: 1.3.1(typescript@5.9.3)
+    devDependencies:
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  packages/life-customer-contracts:
+    dependencies:
+      '@digital-life-capsule/life-customer-domain':
+        specifier: workspace:*
+        version: link:../life-customer-domain
       valibot:
         specifier: ^1.3.1
         version: 1.3.1(typescript@5.9.3)
@@ -178,6 +210,19 @@ importers:
         version: 5.9.3
 
   packages/life-speech:
+    devDependencies:
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  services/life-hub:
+    dependencies:
+      '@digital-life-capsule/life-customer-contracts':
+        specifier: workspace:*
+        version: link:../../packages/life-customer-contracts
+      '@digital-life-capsule/life-customer-domain':
+        specifier: workspace:*
+        version: link:../../packages/life-customer-domain
     devDependencies:
       typescript:
         specifier: ^5.9.3

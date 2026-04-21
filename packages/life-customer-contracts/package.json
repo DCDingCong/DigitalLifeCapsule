@@ -1,0 +1,17 @@
+{
+  "name": "@digital-life-capsule/life-customer-contracts",
+  "type": "module",
+  "version": "0.1.0",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@digital-life-capsule/life-customer-domain": "workspace:*",
+    "valibot": "^1.3.1"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "@digital-life-capsule/life-hub",
+  "type": "module",
+  "version": "0.1.0",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@digital-life-capsule/life-customer-contracts": "workspace:*",
+    "@digital-life-capsule/life-customer-domain": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}
