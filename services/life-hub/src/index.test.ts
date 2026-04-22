@@ -102,10 +102,31 @@ describe('life-hub modules', () => {
     })
 
     expect(secretDraft.profile.status).toBe('draft')
+    expect(secretDraft.profile.maskedConfig.apiKey).toBe('sk****ay')
+    expect(secretDraft.profile.maskedConfig.baseUrl).toBe('https://gateway.example.com')
+
+    const secretUpdated = await modules.admin.upsertProviderSecretProfile({
+      context,
+      profile: {
+        configJson: JSON.stringify({
+          baseUrl: 'https://gateway-updated.example.com',
+        }),
+        label: '测试网关密钥',
+        preserveKeys: ['apiKey'],
+        profileId: secretDraft.profile.profileId,
+        profileType: 'gateway-provider',
+        summary: '供测试环境使用的网关密钥档案（更新）',
+      },
+      reason: '更新 Provider 密钥档案',
+    })
+
+    expect(secretUpdated.profile.status).toBe('draft')
+    expect(secretUpdated.profile.maskedConfig.apiKey).toBe('sk****ay')
+    expect(secretUpdated.profile.maskedConfig.baseUrl).toBe('https://gateway-updated.example.com')
 
     const secretPublished = await modules.admin.publishProviderSecretProfile({
       context,
-      profileId: secretDraft.profile.profileId,
+      profileId: secretUpdated.profile.profileId,
       reason: '发布 Provider 密钥档案',
     })
     expect(secretPublished.profile.status).toBe('published')
@@ -119,7 +140,7 @@ describe('life-hub modules', () => {
         },
         label: '测试模型路由',
         profileKind: 'gateway-route',
-        providerProfileId: secretDraft.profile.profileId,
+        providerProfileId: secretUpdated.profile.profileId,
         summary: '正式后台测试用模型路由',
       },
       reason: '创建网关与模型路由档案',
@@ -214,14 +235,47 @@ describe('life-hub modules', () => {
     })
     expect(created.workspace.status).toBe('draft')
     expect(created.workspace.identity.selfName).toBe('Formal')
+    expect(created.workspace.personaState.mode).toBe('observing')
     expect(created.workspace.personaGovernance.autoCorrectionCooldownHours).toBe(10)
     expect(created.workspace.proactiveSettings.allowedTriggers).toEqual(['session-reopen', 'scheduled-check-in'])
+    expect(created.workspace.activeVoicePackId).toBeTruthy()
+    expect(created.workspace.voicePacks.length).toBeGreaterThan(0)
+    expect(created.workspace.voiceAssetPackages).toHaveLength(0)
+    expect(created.workspace.voicePacks[0]?.sourceType).toBe('provider-reference')
     expect(created.workspace.speechSettings.voice).toBe('alloy')
+
+    const nextVoicePack = created.workspace.voicePacks.find(voicePack => voicePack.sourceType === 'builtin')
+      ?? created.workspace.voicePacks[0]!
+    const importedVoicePack = {
+      ...nextVoicePack,
+      assetPackageId: 'asset-package-formal-local',
+      createdAt: '2026-04-22T08:00:00.000Z',
+      description: 'Formal 的本地导入语音包',
+      model: 'gpt-4o-mini-tts',
+      name: 'Formal 本地语音',
+      previewText: '你好，我会用导入样本继续和你说话。',
+      primarySampleId: 'sample-formal-1',
+      rate: 0.96,
+      sample: {
+        assetId: 'asset-formal-1',
+        fileName: 'formal-sample-1.wav',
+        importedAt: '2026-04-22T08:00:00.000Z',
+        mimeType: 'audio/wav',
+        sampleId: 'sample-formal-1',
+        sizeBytes: 24576,
+      },
+      sortOrder: created.workspace.voicePacks.length,
+      sourceType: 'user-imported' as const,
+      updatedAt: '2026-04-22T08:13:00.000Z',
+      voiceId: 'formal-local-voice',
+      voicePackId: 'voice-pack-formal-imported',
+    }
 
     const updated = await modules.admin.updateLifeWorkspace({
       context,
       life: {
         ...created.workspace,
+        activeVoicePackId: importedVoicePack.voicePackId,
         configDraft: {
           gatewayRouteProfileId: null,
           governanceProfileId: null,
@@ -230,13 +284,50 @@ describe('life-hub modules', () => {
           voice: 'Aurora',
           voiceExpressionProfileId: null,
         },
+        interactionGovernance: {
+          allowedProactiveTriggers: ['session-reopen'],
+          bufferMode: 'repair',
+          eventTypes: ['repair-window-opened'],
+          inertiaHours: 8,
+          intimacyCap: 'slow',
+          irreversibleTraceWeight: 0.3,
+          refusalMode: 'soft',
+          riskLevel: 'medium',
+          summary: '当前处于修复窗口，主动跟进保持低压。',
+          suppressedProactiveTriggers: ['cold-start', 'scheduled-check-in'],
+          updatedAt: '2026-04-22T08:10:00.000Z',
+        },
         isAvailable: true,
+        interpretationSummary: {
+          actionBiases: ['优先承接'],
+          emotionalImplications: ['谨慎靠近'],
+          summary: '更适合按修复期理解当前互动。',
+          topHypothesisKinds: ['repair'],
+          uncertaintyLevel: 'medium',
+          updatedAt: '2026-04-22T08:12:00.000Z',
+        },
+        personaState: {
+          mode: 'supporting',
+          reason: '最近更偏稳定承接和缓慢修复。',
+          stability: 'steady',
+          updatedAt: '2026-04-22T08:05:00.000Z',
+        },
         sharedMemoryContent: '这是一段用于正式后台测试的共享记忆正文。',
         sharedMemorySummary: '正式后台测试共享记忆',
+        voicePacks: [...created.workspace.voicePacks, importedVoicePack],
       },
       reason: '完善生命配置与共享记忆',
     })
     expect(updated.workspace.sharedMemorySummary).toBe('正式后台测试共享记忆')
+    expect(updated.workspace.activeVoicePackId).toBe(importedVoicePack.voicePackId)
+    expect(updated.workspace.personaState.mode).toBe('supporting')
+    expect(updated.workspace.interactionGovernance?.riskLevel).toBe('medium')
+    expect(updated.workspace.interpretationSummary?.uncertaintyLevel).toBe('medium')
+    expect(updated.workspace.voiceAssetPackages).toHaveLength(1)
+    expect(updated.workspace.voiceAssetPackages[0]?.sampleCount).toBe(1)
+    expect(updated.workspace.voiceAssetPackages[0]?.linkedVoicePackIds).toContain(importedVoicePack.voicePackId)
+    expect(updated.workspace.speechSettings.voice).toBe(importedVoicePack.voiceId)
+    expect(updated.workspace.speechSettings.rate).toBe(importedVoicePack.rate)
 
     const preview = await modules.admin.previewLife({
       context,

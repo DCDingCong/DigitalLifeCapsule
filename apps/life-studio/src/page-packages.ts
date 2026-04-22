@@ -14,6 +14,7 @@ export type StudioPageId
     | 'life-detail'
     | 'life-create'
     | 'life-availability'
+    | 'life-voice-assets'
     | 'shared-memory-list'
     | 'shared-memory-detail'
     | 'relation-list'
@@ -59,6 +60,7 @@ export const STUDIO_PAGE_PACKAGES: StudioPagePackageDefinition[] = [
       { id: 'life-create', path: '/lives/new', summary: '创建新的虚拟生命草稿。' },
       { id: 'life-detail', path: '/lives/:lifeId', summary: '编辑生命资料、共享记忆草稿与生命级配置。' },
       { id: 'life-availability', path: '/lives/:lifeId/availability', summary: '管理生命上下线与对外可用状态。' },
+      { id: 'life-voice-assets', path: '/lives/:lifeId/voice-assets', summary: '查看生命级语音资产包、关联语音包与样本清单。' },
     ],
     summary: '管理生命对象、草稿与上线状态。',
   },

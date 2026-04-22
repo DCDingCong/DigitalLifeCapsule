@@ -12,7 +12,8 @@
   },
   "dependencies": {
     "@digital-life-capsule/life-customer-contracts": "workspace:*",
-    "@digital-life-capsule/life-customer-domain": "workspace:*"
+    "@digital-life-capsule/life-customer-domain": "workspace:*",
+    "@digital-life-capsule/life-speech": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.15.3",

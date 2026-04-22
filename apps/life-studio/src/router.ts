@@ -8,6 +8,7 @@ import DashboardPage from './pages/DashboardPage.vue'
 import GovernanceProfilesPage from './pages/GovernanceProfilesPage.vue'
 import LifeAvailabilityPage from './pages/LifeAvailabilityPage.vue'
 import LifeDetailPage from './pages/LifeDetailPage.vue'
+import LifeVoiceAssetsPage from './pages/LifeVoiceAssetsPage.vue'
 import LivesListPage from './pages/LivesListPage.vue'
 import LoginPage from './pages/LoginPage.vue'
 import ModelRoutesPage from './pages/ModelRoutesPage.vue'
@@ -57,6 +58,11 @@ export const router = createRouter({
       component: LifeAvailabilityPage,
       meta: { requiresAuth: true },
       path: '/lives/:lifeId/availability',
+    },
+    {
+      component: LifeVoiceAssetsPage,
+      meta: { requiresAuth: true },
+      path: '/lives/:lifeId/voice-assets',
     },
     {
       component: ConfigCenterPage,

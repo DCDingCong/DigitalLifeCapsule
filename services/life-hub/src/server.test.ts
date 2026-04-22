@@ -78,7 +78,7 @@ describe('life-hub http server', () => {
     expect(auroraPublishedConfig?.lifeId).toBe('life-aurora')
     expect(auroraPublishedConfig?.profile.model).toBe('gpt-5.4')
 
-    const providerDraft = await adminPost<{ profile: { profileId: string, status: string } }>(
+    const providerDraft = await adminPost<{ profile: { maskedConfig: Record<string, string>, profileId: string, status: string } }>(
       '/api/v1/admin/provider-secrets',
       {
         context: {
@@ -103,9 +103,40 @@ describe('life-hub http server', () => {
       },
     )
     expect(providerDraft.profile.status).toBe('draft')
+    expect(providerDraft.profile.maskedConfig.apiKey).toBe('sk****er')
+    expect(providerDraft.profile.maskedConfig.baseUrl).toBe('https://gateway.example.com')
+
+    const providerUpdated = await adminPost<{ profile: { maskedConfig: Record<string, string>, profileId: string, status: string } }>(
+      '/api/v1/admin/provider-secrets',
+      {
+        context: {
+          actorRole: 'platform-admin',
+          channel: 'web',
+          lifeId: 'platform-config-center',
+          requestId: 'req-provider-update',
+          sessionId: 'session-provider-update',
+          traceId: 'trace-provider-update',
+          userId: 'admin-default',
+        },
+        profile: {
+          configJson: JSON.stringify({
+            baseUrl: 'https://gateway-updated.example.com',
+          }),
+          label: 'HTTP 测试 Provider',
+          preserveKeys: ['apiKey'],
+          profileId: providerDraft.profile.profileId,
+          profileType: 'gateway-provider',
+          summary: '用于 HTTP 集成测试的 Provider 档案（更新）',
+        },
+        reason: '更新 HTTP 测试 Provider 档案',
+      },
+    )
+    expect(providerUpdated.profile.status).toBe('draft')
+    expect(providerUpdated.profile.maskedConfig.apiKey).toBe('sk****er')
+    expect(providerUpdated.profile.maskedConfig.baseUrl).toBe('https://gateway-updated.example.com')
 
     const providerPublished = await adminPost<{ profile: { status: string } }>(
-      `/api/v1/admin/provider-secrets/${providerDraft.profile.profileId}/publish`,
+      `/api/v1/admin/provider-secrets/${providerUpdated.profile.profileId}/publish`,
       {
         reason: '发布 HTTP 测试 Provider 档案',
       },
@@ -131,7 +162,7 @@ describe('life-hub http server', () => {
           },
           label: 'HTTP 测试路由',
           profileKind: 'gateway-route',
-          providerProfileId: providerDraft.profile.profileId,
+          providerProfileId: providerUpdated.profile.profileId,
           summary: '用于 HTTP 集成测试的路由档案',
         },
         reason: '创建 HTTP 测试路由档案',
@@ -149,14 +180,19 @@ describe('life-hub http server', () => {
 
     const createLife = await adminPost<{
       workspace: {
+        activeVoicePackId?: null | string
         identity: { selfName: string, userName: string }
+        interactionGovernance?: { riskLevel: string }
         lifeId: string
         persona: { coreTraits: string[] }
+        personaState: { mode: string, stability: string }
         personaGovernance: { autoCorrectionCooldownHours: number, autoCorrectionCount: number, autoCorrectionEnabled: boolean }
         proactiveSettings: { allowedTriggers: string[], enabled: boolean }
         selfModel: { roleToUser: string }
         speechSettings: { enabled: boolean, format: string, rate: number, voice: string }
         status: string
+        voiceAssetPackages: Array<{ linkedVoicePackIds: string[], sampleCount: number, sourceType: string }>
+        voicePacks: Array<{ rate: number, sourceType: string, voiceId: string, voicePackId: string }>
       }
     }>(
       '/api/v1/admin/lives',
@@ -239,24 +275,63 @@ describe('life-hub http server', () => {
     expect(createLife.workspace.status).toBe('draft')
     expect(createLife.workspace.identity.selfName).toBe('Capsule')
     expect(createLife.workspace.identity.userName).toBe('来访者')
+    expect(createLife.workspace.personaState.mode).toBe('observing')
+    expect(createLife.workspace.personaState.stability).toBe('steady')
     expect(createLife.workspace.persona.coreTraits).toContain('稳定')
     expect(createLife.workspace.personaGovernance.autoCorrectionCooldownHours).toBe(18)
     expect(createLife.workspace.personaGovernance.autoCorrectionEnabled).toBe(true)
     expect(createLife.workspace.proactiveSettings.enabled).toBe(true)
     expect(createLife.workspace.proactiveSettings.allowedTriggers).toEqual(['session-reopen', 'memory-follow-up'])
     expect(createLife.workspace.selfModel.roleToUser).toBe('稳定陪伴型数字生命')
+    expect(createLife.workspace.activeVoicePackId).toBeTruthy()
+    expect(createLife.workspace.voicePacks.length).toBeGreaterThan(0)
+    expect(createLife.workspace.voiceAssetPackages).toHaveLength(0)
+    expect(createLife.workspace.voicePacks[0]?.sourceType).toBe('provider-reference')
     expect(createLife.workspace.speechSettings.enabled).toBe(true)
     expect(createLife.workspace.speechSettings.voice).toBe('alloy')
 
+    const nextVoicePack = createLife.workspace.voicePacks.find(voicePack => voicePack.sourceType === 'builtin')
+      ?? createLife.workspace.voicePacks[0]!
+    const importedVoicePack = {
+      ...nextVoicePack,
+      assetPackageId: 'asset-package-http-local',
+      createdAt: '2026-04-22T03:00:00.000Z',
+      description: 'HTTP 测试生命的本地导入语音包',
+      model: 'gpt-4o-mini-tts',
+      name: 'HTTP 本地语音',
+      previewText: '你好，我会用导入样本继续和你说话。',
+      primarySampleId: 'sample-http-1',
+      rate: 1.08,
+      sample: {
+        assetId: 'asset-http-1',
+        fileName: 'http-sample-1.wav',
+        importedAt: '2026-04-22T03:00:00.000Z',
+        mimeType: 'audio/wav',
+        sampleId: 'sample-http-1',
+        sizeBytes: 28672,
+      },
+      sortOrder: createLife.workspace.voicePacks.length,
+      sourceType: 'user-imported' as const,
+      updatedAt: '2026-04-22T03:10:00.000Z',
+      voiceId: 'http-local-voice',
+      voicePackId: 'voice-pack-http-imported',
+    }
+
     const updateLife = await adminPost<{
       workspace: {
+        activeVoicePackId?: null | string
         identity: { selfName: string }
+        interactionGovernance?: { bufferMode: string, riskLevel: string, summary: string }
         persona: { communicationStyle: string }
+        personaState: { mode: string, reason: string }
         personaGovernance: { autoCorrectionCooldownHours: number, autoCorrectionCount: number, pendingCorrectionSummary?: string }
         proactiveSettings: { allowedTriggers: string[], enabled: boolean }
         selfModel: { roleToUser: string }
         sharedMemorySummary: string
         speechSettings: { autoPlayAssistant: boolean, enabled: boolean, format: string, model: string, rate: number, voice: string }
+        interpretationSummary?: { summary: string, uncertaintyLevel: string }
+        voiceAssetPackages: Array<{ linkedVoicePackIds: string[], sampleCount: number, sourceType: string }>
+        voicePacks: Array<{ rate: number, sourceType: string, voiceId: string, voicePackId: string }>
       }
     }>(
       '/api/v1/admin/lives/life-http',
@@ -272,6 +347,7 @@ describe('life-hub http server', () => {
         },
         life: {
           ...createLife.workspace,
+          activeVoicePackId: importedVoicePack.voicePackId,
           configDraft: {
             gatewayRouteProfileId: routeDraft.profile.profileId,
             governanceProfileId: null,
@@ -283,10 +359,37 @@ describe('life-hub http server', () => {
           createdAt: new Date().toISOString(),
           displayName: 'HTTP 测试生命',
           identitySummary: '用于验证正式后台 HTTP 链路。',
+          interactionGovernance: {
+            allowedProactiveTriggers: ['memory-follow-up', 'session-reopen'],
+            bufferMode: 'repair',
+            eventTypes: ['repair-window-opened', 'boundary-softened'],
+            inertiaHours: 12,
+            intimacyCap: 'slow',
+            irreversibleTraceWeight: 0.35,
+            refusalMode: 'soft',
+            riskLevel: 'medium',
+            summary: '当前处于修复窗口，允许低压跟进，但关系推进保持放缓。',
+            suppressedProactiveTriggers: ['cold-start', 'scheduled-check-in'],
+            updatedAt: '2026-04-22T03:05:00.000Z',
+          },
           isAvailable: true,
+          interpretationSummary: {
+            actionBiases: ['优先承接'],
+            emotionalImplications: ['谨慎靠近'],
+            summary: '当前更适合按修复期互动理解，不宜快速升温。',
+            topHypothesisKinds: ['repair', 'boundary-check'],
+            uncertaintyLevel: 'medium',
+            updatedAt: '2026-04-22T03:06:00.000Z',
+          },
           lastPublishedAt: null,
           lifeConfigDraftId: null,
           lifeId: 'life-http',
+          personaState: {
+            mode: 'supporting',
+            reason: '最近以稳定承接和低压修复为主。',
+            stability: 'steady',
+            updatedAt: '2026-04-22T03:02:00.000Z',
+          },
           personaGovernance: {
             autoCorrectionCooldownHours: 8,
             autoCorrectionCount: 3,
@@ -317,21 +420,35 @@ describe('life-hub http server', () => {
             voice: 'alloy',
           },
           updatedAt: new Date().toISOString(),
+          voicePacks: [...createLife.workspace.voicePacks, importedVoicePack],
         },
         reason: '完善 HTTP 测试生命草稿',
       },
     )
     expect(updateLife.workspace.sharedMemorySummary).toBe('HTTP 集成测试共享记忆')
+    expect(updateLife.workspace.activeVoicePackId).toBe(importedVoicePack.voicePackId)
     expect(updateLife.workspace.identity.selfName).toBe('Capsule')
+    expect(updateLife.workspace.personaState.mode).toBe('supporting')
+    expect(updateLife.workspace.personaState.reason).toContain('低压修复')
     expect(updateLife.workspace.persona.communicationStyle).toBe('优先承接上下文，再给出稳定回应。')
+    expect(updateLife.workspace.interactionGovernance?.riskLevel).toBe('medium')
+    expect(updateLife.workspace.interactionGovernance?.bufferMode).toBe('repair')
+    expect(updateLife.workspace.interactionGovernance?.summary).toContain('修复窗口')
+    expect(updateLife.workspace.interpretationSummary?.summary).toContain('修复期互动')
+    expect(updateLife.workspace.interpretationSummary?.uncertaintyLevel).toBe('medium')
     expect(updateLife.workspace.personaGovernance.autoCorrectionCooldownHours).toBe(8)
     expect(updateLife.workspace.personaGovernance.autoCorrectionCount).toBe(3)
     expect(updateLife.workspace.personaGovernance.pendingCorrectionSummary).toBe('建议复核近期回复是否过度保守。')
     expect(updateLife.workspace.proactiveSettings.allowedTriggers).toContain('scheduled-check-in')
     expect(updateLife.workspace.selfModel.roleToUser).toBe('稳定陪伴型数字生命')
+    expect(updateLife.workspace.voiceAssetPackages).toHaveLength(1)
+    expect(updateLife.workspace.voiceAssetPackages[0]?.sampleCount).toBe(1)
+    expect(updateLife.workspace.voiceAssetPackages[0]?.sourceType).toBe('sample-import')
+    expect(updateLife.workspace.voiceAssetPackages[0]?.linkedVoicePackIds).toContain(importedVoicePack.voicePackId)
     expect(updateLife.workspace.speechSettings.enabled).toBe(true)
     expect(updateLife.workspace.speechSettings.format).toBe('opus')
-    expect(updateLife.workspace.speechSettings.rate).toBe(1.1)
+    expect(updateLife.workspace.speechSettings.voice).toBe(importedVoicePack.voiceId)
+    expect(updateLife.workspace.speechSettings.rate).toBe(importedVoicePack.rate)
 
     const emptyPublishedConfig = await adminGet<null | { lifeId: string }>('/api/v1/admin/config/life-http')
     expect(emptyPublishedConfig).toBeNull()

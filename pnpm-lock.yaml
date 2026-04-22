@@ -282,6 +282,9 @@ importers:
       '@digital-life-capsule/life-customer-domain':
         specifier: workspace:*
         version: link:../../packages/life-customer-domain
+      '@digital-life-capsule/life-speech':
+        specifier: workspace:*
+        version: link:../../packages/life-speech
     devDependencies:
       '@types/node':
         specifier: ^22.15.3

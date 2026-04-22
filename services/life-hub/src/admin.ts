@@ -141,6 +141,24 @@ function toJson(value: unknown) {
   return JSON.stringify(value, null, 2)
 }
 
+function parseSecretConfigJson(input: string) {
+  const parsed = JSON.parse(input) as unknown
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+    throw new Error('Provider 密钥配置必须是 JSON 对象。')
+
+  const record = parsed as Record<string, unknown>
+
+  return Object.fromEntries(
+    Object.entries(record).flatMap(([key, value]) => {
+      if (typeof value !== 'string')
+        throw new Error(`Provider 密钥配置字段 ${key} 必须是字符串。`)
+
+      const normalizedKey = key.trim()
+      return normalizedKey ? [[normalizedKey, value] as const] : []
+    }),
+  ) as Record<string, string>
+}
+
 function buildDiffJson(previousValue: unknown, nextValue: unknown) {
   return toJson({
     next: nextValue,
@@ -417,6 +435,7 @@ export function createAdminModule(deps: {
 
       const timestamp = new Date().toISOString()
       const workspace = await deps.adminLifeWorkspaceStore.createDraft({
+        activeVoicePackId: request.life.activeVoicePackId ?? null,
         configDraft: request.life.configDraft ?? {
           model: 'gpt-5.4',
           tone: '稳定、克制、可持续陪伴',
@@ -445,6 +464,12 @@ export function createAdminModule(deps: {
           proactivity: 'balanced',
           responseRhythm: 'balanced',
           valueAnchors: ['保持真诚', '尊重用户边界', '优先保持连续性'],
+        },
+        personaState: {
+          mode: 'observing',
+          reason: '当前还没有足够的近期互动信号，先保持观察态。',
+          stability: 'steady',
+          updatedAt: timestamp,
         },
         personaGovernance: request.life.personaGovernance ?? {
           autoCorrectionCooldownHours: 12,
@@ -489,6 +514,8 @@ export function createAdminModule(deps: {
         styleSummary: request.life.styleSummary,
         summary: request.life.summary,
         updatedAt: timestamp,
+        voiceAssetPackages: [],
+        voicePacks: request.life.voicePacks ?? [],
       })
 
       const auditLog = await appendAuditLog({
@@ -1004,8 +1031,9 @@ export function createAdminModule(deps: {
       ensureAdmin(request.context.actorRole)
 
       const profile = await deps.providerSecretProfileRepository.upsertDraft({
-        config: JSON.parse(request.profile.configJson) as Record<string, string>,
+        config: parseSecretConfigJson(request.profile.configJson),
         label: request.profile.label,
+        preserveKeys: request.profile.preserveKeys ?? [],
         profileId: request.profile.profileId ?? null,
         profileType: request.profile.profileType,
         summary: request.profile.summary,

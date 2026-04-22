@@ -5,7 +5,17 @@ import type { PlatformConfigProfile } from '@digital-life-capsule/life-customer-
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import { getStudioLifeLabel, getStudioStatusLabel } from '@/display'
+import {
+  getStudioGovernanceBufferLabel,
+  getStudioGovernanceIntimacyCapLabel,
+  getStudioGovernanceRefusalModeLabel,
+  getStudioGovernanceRiskLabel,
+  getStudioInterpretationUncertaintyLabel,
+  getStudioLifeLabel,
+  getStudioPersonaStateLabel,
+  getStudioStatusLabel,
+  getStudioVoicePackSourceLabel,
+} from '@/display'
 import {
   boundaryStrengthOptions,
   emotionalBaselineOptions,
@@ -30,84 +40,100 @@ const workspace = ref<AdminLifeWorkspace | null>(null)
 const gatewayProfiles = ref<PlatformConfigProfile[]>([])
 const voiceProfiles = ref<PlatformConfigProfile[]>([])
 const governanceProfiles = ref<PlatformConfigProfile[]>([])
-const form = reactive<AdminLifeWorkspace>({
-  configDraft: {
-    gatewayRouteProfileId: null,
-    governanceProfileId: null,
-    model: 'gpt-5.4',
-    tone: '稳定、克制、可持续陪伴',
-    voice: 'Aurora',
-    voiceExpressionProfileId: null,
-  },
-  createdAt: '',
-  displayName: '',
-  identity: {
-    genderExpression: '',
-    identityTags: [],
-    pronouns: '',
-    selfName: '',
-    speciesExpression: '',
-    userName: '你',
-  },
-  identitySummary: '',
-  isAvailable: false,
-  lastPublishedAt: null,
-  lifeConfigDraftId: null,
-  lifeId: '',
-  persona: {
-    boundaryStrength: 'balanced',
-    communicationStyle: '',
-    coreTraits: [],
-    emotionalBaseline: 'warm',
-    expressionGuidelines: '',
-    proactivity: 'balanced',
-    responseRhythm: 'balanced',
-    valueAnchors: [],
-  },
-  personaGovernance: {
-    autoCorrectionCooldownHours: 12,
-    autoCorrectionCount: 0,
-    autoCorrectionEnabled: true,
-    lastAutoCorrectionAt: undefined,
-    lastAutoCorrectionFingerprint: undefined,
-    lastAutoCorrectionSummary: undefined,
-    pendingCorrectionFingerprint: undefined,
-    pendingCorrectionSuggestedAt: undefined,
-    pendingCorrectionSummary: undefined,
-  },
-  proactiveSettings: {
-    allowedTriggers: [
-      'session-reopen',
-      'memory-follow-up',
-      'scheduled-check-in',
-      'cold-start',
-      'digest-follow-up',
-      'timeline-check-in',
-    ],
-    enabled: true,
-  },
-  sharedMemoryContent: '',
-  sharedMemorySummary: '',
-  selfModel: {
-    existenceStatement: '',
-    nonNegotiables: [],
-    preferredTopics: [],
-    roleToUser: '',
-  },
-  speechSettings: {
-    autoPlayAssistant: false,
-    enabled: false,
-    format: 'mp3',
-    model: '',
-    provider: 'openai-compatible',
-    rate: 1,
-    voice: 'default',
-  },
-  status: 'draft',
-  styleSummary: '',
-  summary: '',
-  updatedAt: '',
-})
+
+function createEmptyWorkspaceForm(): AdminLifeWorkspace {
+  return {
+    activeVoicePackId: null,
+    configDraft: {
+      gatewayRouteProfileId: null,
+      governanceProfileId: null,
+      model: 'gpt-5.4',
+      tone: '稳定、克制、可持续陪伴',
+      voice: 'Aurora',
+      voiceExpressionProfileId: null,
+    },
+    createdAt: '',
+    displayName: '',
+    identity: {
+      genderExpression: '',
+      identityTags: [],
+      pronouns: '',
+      selfName: '',
+      speciesExpression: '',
+      userName: '你',
+    },
+    identitySummary: '',
+    interactionGovernance: undefined,
+    isAvailable: false,
+    interpretationSummary: undefined,
+    lastPublishedAt: null,
+    lifeConfigDraftId: null,
+    lifeId: '',
+    persona: {
+      boundaryStrength: 'balanced',
+      communicationStyle: '',
+      coreTraits: [],
+      emotionalBaseline: 'warm',
+      expressionGuidelines: '',
+      proactivity: 'balanced',
+      responseRhythm: 'balanced',
+      valueAnchors: [],
+    },
+    personaState: {
+      mode: 'observing',
+      reason: '当前还没有足够的近期互动信号，先保持观察态。',
+      stability: 'steady',
+      updatedAt: '',
+    },
+    personaGovernance: {
+      autoCorrectionCooldownHours: 12,
+      autoCorrectionCount: 0,
+      autoCorrectionEnabled: true,
+      lastAutoCorrectionAt: undefined,
+      lastAutoCorrectionFingerprint: undefined,
+      lastAutoCorrectionSummary: undefined,
+      pendingCorrectionFingerprint: undefined,
+      pendingCorrectionSuggestedAt: undefined,
+      pendingCorrectionSummary: undefined,
+    },
+    proactiveSettings: {
+      allowedTriggers: [
+        'session-reopen',
+        'memory-follow-up',
+        'scheduled-check-in',
+        'cold-start',
+        'digest-follow-up',
+        'timeline-check-in',
+      ],
+      enabled: true,
+    },
+    sharedMemoryContent: '',
+    sharedMemorySummary: '',
+    selfModel: {
+      existenceStatement: '',
+      nonNegotiables: [],
+      preferredTopics: [],
+      roleToUser: '',
+    },
+    speechSettings: {
+      autoPlayAssistant: false,
+      enabled: false,
+      format: 'mp3',
+      model: '',
+      provider: 'openai-compatible',
+      rate: 1,
+      voice: 'default',
+    },
+    status: 'draft',
+    styleSummary: '',
+    summary: '',
+    updatedAt: '',
+    voiceAssetPackages: [],
+    voicePacks: [],
+  }
+}
+
+const form = reactive<AdminLifeWorkspace>(createEmptyWorkspaceForm())
 
 function normalizeMultilineText(value: string) {
   return [...new Set(value.split('\n').map(item => item.trim()).filter(Boolean))]
@@ -119,6 +145,22 @@ function formatGovernanceTime(value: string | undefined) {
 
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN')
+}
+
+function formatListText(values: string[] | undefined, emptyText = '暂无') {
+  if (!values || values.length === 0)
+    return emptyText
+
+  return values.join('、')
+}
+
+function formatTriggerText(values: string[] | undefined, emptyText = '暂无') {
+  if (!values || values.length === 0)
+    return emptyText
+
+  return values.map((value) => {
+    return proactiveTriggerOptions.find(option => option.value === value)?.label ?? value
+  }).join('、')
 }
 
 const identityTagsText = computed({
@@ -156,8 +198,24 @@ const preferredTopicsText = computed({
   },
 })
 
+const activeVoicePack = computed(() => {
+  return form.voicePacks.find(voicePack => voicePack.voicePackId === form.activeVoicePackId) ?? null
+})
+
+function setActiveVoicePack(voicePackId: string) {
+  const nextVoicePack = form.voicePacks.find(voicePack => voicePack.voicePackId === voicePackId)
+  if (!nextVoicePack)
+    return
+
+  form.activeVoicePackId = nextVoicePack.voicePackId
+  form.speechSettings.model = nextVoicePack.model
+  form.speechSettings.provider = nextVoicePack.provider
+  form.speechSettings.rate = nextVoicePack.rate
+  form.speechSettings.voice = nextVoicePack.voiceId
+}
+
 function syncForm(value: AdminLifeWorkspace) {
-  Object.assign(form, structuredClone(value))
+  Object.assign(form, createEmptyWorkspaceForm(), structuredClone(value))
 }
 
 async function loadWorkspace() {
@@ -385,6 +443,100 @@ onMounted(() => {
       <section class="panel-card">
         <header class="panel-header">
           <div>
+            <h2>运行时状态与治理摘要</h2>
+            <p class="lead">这部分来自运行期链路，只读展示当前人格状态、交互治理摘要和人性诠释摘要，不直接在后台改写。</p>
+          </div>
+        </header>
+
+        <div class="field-grid">
+          <label class="field-group">
+            <span>当前人格状态</span>
+            <input :value="getStudioPersonaStateLabel(form.personaState)" class="text-input" disabled>
+          </label>
+          <label class="field-group">
+            <span>状态更新时间</span>
+            <input :value="formatGovernanceTime(form.personaState.updatedAt)" class="text-input" disabled>
+          </label>
+          <label class="field-group field-span">
+            <span>当前人格状态说明</span>
+            <textarea :value="form.personaState.reason || '暂无运行时状态说明'" class="text-input" disabled rows="4" />
+          </label>
+
+          <label class="field-group">
+            <span>治理风险等级</span>
+            <input :value="getStudioGovernanceRiskLabel(form.interactionGovernance?.riskLevel)" class="text-input" disabled>
+          </label>
+          <label class="field-group">
+            <span>缓冲窗口</span>
+            <input :value="getStudioGovernanceBufferLabel(form.interactionGovernance?.bufferMode)" class="text-input" disabled>
+          </label>
+          <label class="field-group">
+            <span>关系推进上限</span>
+            <input :value="getStudioGovernanceIntimacyCapLabel(form.interactionGovernance?.intimacyCap)" class="text-input" disabled>
+          </label>
+          <label class="field-group">
+            <span>拒绝模式</span>
+            <input :value="getStudioGovernanceRefusalModeLabel(form.interactionGovernance?.refusalMode)" class="text-input" disabled>
+          </label>
+          <label class="field-group">
+            <span>治理惯性时长</span>
+            <input :value="form.interactionGovernance ? `${form.interactionGovernance.inertiaHours} 小时` : '暂无'" class="text-input" disabled>
+          </label>
+          <label class="field-group">
+            <span>不可逆痕迹权重</span>
+            <input :value="form.interactionGovernance ? form.interactionGovernance.irreversibleTraceWeight.toFixed(2) : '暂无'" class="text-input" disabled>
+          </label>
+          <label class="field-group field-span">
+            <span>交互治理摘要</span>
+            <textarea :value="form.interactionGovernance?.summary || '当前还没有形成稳定的交互治理摘要。'" class="text-input" disabled rows="4" />
+          </label>
+          <label class="field-group field-span">
+            <span>当前放行触发器</span>
+            <textarea :value="formatTriggerText(form.interactionGovernance?.allowedProactiveTriggers)" class="text-input" disabled rows="3" />
+          </label>
+          <label class="field-group field-span">
+            <span>当前抑制触发器</span>
+            <textarea :value="formatTriggerText(form.interactionGovernance?.suppressedProactiveTriggers)" class="text-input" disabled rows="3" />
+          </label>
+          <label class="field-group field-span">
+            <span>治理事件类型</span>
+            <textarea :value="formatListText(form.interactionGovernance?.eventTypes)" class="text-input" disabled rows="3" />
+          </label>
+          <label class="field-group field-span">
+            <span>治理摘要更新时间</span>
+            <input :value="formatGovernanceTime(form.interactionGovernance?.updatedAt)" class="text-input" disabled>
+          </label>
+
+          <label class="field-group">
+            <span>诠释不确定性</span>
+            <input :value="getStudioInterpretationUncertaintyLabel(form.interpretationSummary?.uncertaintyLevel)" class="text-input" disabled>
+          </label>
+          <label class="field-group field-span">
+            <span>人性诠释摘要</span>
+            <textarea :value="form.interpretationSummary?.summary || '当前还没有形成稳定的人性诠释摘要。'" class="text-input" disabled rows="4" />
+          </label>
+          <label class="field-group field-span">
+            <span>当前主假设</span>
+            <textarea :value="formatListText(form.interpretationSummary?.topHypothesisKinds)" class="text-input" disabled rows="3" />
+          </label>
+          <label class="field-group field-span">
+            <span>行动偏向</span>
+            <textarea :value="formatListText(form.interpretationSummary?.actionBiases)" class="text-input" disabled rows="3" />
+          </label>
+          <label class="field-group field-span">
+            <span>情绪含义</span>
+            <textarea :value="formatListText(form.interpretationSummary?.emotionalImplications)" class="text-input" disabled rows="3" />
+          </label>
+          <label class="field-group field-span">
+            <span>诠释摘要更新时间</span>
+            <input :value="formatGovernanceTime(form.interpretationSummary?.updatedAt)" class="text-input" disabled>
+          </label>
+        </div>
+      </section>
+
+      <section class="panel-card">
+        <header class="panel-header">
+          <div>
             <h2>人格治理</h2>
             <p class="lead">这里承接生命级 personaGovernance，后台可调治理开关与冷却时长，并持续观察自动纠偏和待确认建议。</p>
           </div>
@@ -430,6 +582,105 @@ onMounted(() => {
             <input :value="form.personaGovernance.pendingCorrectionFingerprint || '暂无'" class="text-input" disabled>
           </label>
         </div>
+      </section>
+
+      <section class="panel-card">
+        <header class="panel-header">
+          <div>
+            <h2>当前语音包</h2>
+            <p class="lead">这里先承接生命级 activeVoicePackId 和语音包列表。切换当前语音包时，会把语音模型、Provider、rate 和 voice 同步回下方 speechSettings，便于继续微调。</p>
+          </div>
+          <div class="pill-row">
+            <span class="status-badge published">
+              {{ activeVoicePack ? '已接入语音包' : '等待语音包' }}
+            </span>
+            <span class="muted-text">{{ form.voicePacks.length }} 个可用语音包</span>
+            <button class="ghost-button" type="button" @click="router.push(`/lives/${lifeId}/voice-assets`)">
+              查看语音资产
+            </button>
+          </div>
+        </header>
+
+        <div class="field-grid">
+          <label class="field-group">
+            <span>当前激活语音包</span>
+            <input :value="activeVoicePack?.name || '暂无'" class="text-input" disabled>
+          </label>
+          <label class="field-group">
+            <span>当前来源</span>
+            <input :value="getStudioVoicePackSourceLabel(activeVoicePack?.sourceType)" class="text-input" disabled>
+          </label>
+          <label class="field-group">
+            <span>当前 Voice</span>
+            <input :value="activeVoicePack?.voiceId || '暂无'" class="text-input" disabled>
+          </label>
+          <label class="field-group">
+            <span>当前语速倍率</span>
+            <input :value="activeVoicePack ? activeVoicePack.rate.toFixed(2) : '暂无'" class="text-input" disabled>
+          </label>
+          <label class="field-group">
+            <span>语音资产包数</span>
+            <input :value="form.voiceAssetPackages.length ? `${form.voiceAssetPackages.length} 个` : '暂无'" class="text-input" disabled>
+          </label>
+          <label class="field-group field-span">
+            <span>当前预览文案</span>
+            <textarea :value="activeVoicePack?.previewText || '暂无预览文案'" class="text-input" disabled rows="3" />
+          </label>
+          <label class="field-group field-span">
+            <span>当前语音包说明</span>
+            <textarea :value="activeVoicePack?.description || '暂无语音包说明'" class="text-input" disabled rows="3" />
+          </label>
+        </div>
+
+        <div v-if="form.voicePacks.length > 0" class="voice-pack-grid">
+          <article v-for="voicePack in form.voicePacks" :key="voicePack.voicePackId" class="voice-pack-card">
+            <div class="voice-pack-card-header">
+              <div>
+                <h3>{{ voicePack.name }}</h3>
+                <p>{{ voicePack.description }}</p>
+              </div>
+              <span :class="['status-badge', form.activeVoicePackId === voicePack.voicePackId ? 'published' : 'draft']">
+                {{ form.activeVoicePackId === voicePack.voicePackId ? '当前激活' : getStudioVoicePackSourceLabel(voicePack.sourceType) }}
+              </span>
+            </div>
+
+            <div class="voice-pack-meta">
+              <span>voice={{ voicePack.voiceId }}</span>
+              <span>provider={{ voicePack.provider }}</span>
+              <span>model={{ voicePack.model || '跟随默认模型' }}</span>
+              <span>rate={{ voicePack.rate.toFixed(2) }}</span>
+            </div>
+
+            <div class="voice-pack-meta">
+              <span>语言={{ voicePack.language }}</span>
+              <span>排序={{ voicePack.sortOrder + 1 }}</span>
+              <span>主样本={{ voicePack.primarySampleId || '未设置' }}</span>
+              <span>资产包={{ voicePack.assetPackageId || '未绑定' }}</span>
+            </div>
+
+            <p class="voice-pack-preview">
+              {{ voicePack.previewText || '暂无预览文案' }}
+            </p>
+
+            <p v-if="voicePack.sample" class="voice-pack-sample">
+              样本：{{ voicePack.sample.fileName }} / {{ voicePack.sample.mimeType }} / {{ voicePack.sample.sizeBytes }} bytes
+            </p>
+
+            <div class="voice-pack-actions">
+              <button
+                class="secondary-button"
+                :disabled="isSaving || form.activeVoicePackId === voicePack.voicePackId"
+                @click="setActiveVoicePack(voicePack.voicePackId)"
+              >
+                {{ form.activeVoicePackId === voicePack.voicePackId ? '当前语音包' : '设为当前语音包' }}
+              </button>
+              <span class="muted-text">更新于 {{ formatGovernanceTime(voicePack.updatedAt) }}</span>
+            </div>
+          </article>
+        </div>
+        <p v-else class="field-hint">
+          当前生命还没有可用语音包。后台会在首次保存或读取旧工作区时自动补默认内置语音包。
+        </p>
       </section>
 
       <section class="panel-card">
@@ -638,5 +889,69 @@ onMounted(() => {
   font-size: 0.88rem;
   line-height: 1.45;
   margin: 0.3rem 0 0;
+}
+
+.voice-pack-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  margin-top: 1.5rem;
+}
+
+.voice-pack-card {
+  background: rgba(255, 255, 255, 0.48);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: 1rem 1.1rem;
+}
+
+.voice-pack-card-header {
+  align-items: flex-start;
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+}
+
+.voice-pack-card-header h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0;
+}
+
+.voice-pack-card-header p {
+  color: var(--ios-text-secondary);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  margin: 0.35rem 0 0;
+}
+
+.voice-pack-meta {
+  color: var(--ios-text-secondary);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.9rem;
+  font-size: 0.86rem;
+}
+
+.voice-pack-preview,
+.voice-pack-sample {
+  color: var(--ios-text-main);
+  font-size: 0.9rem;
+  line-height: 1.55;
+  margin: 0;
+}
+
+.voice-pack-sample {
+  color: var(--ios-text-secondary);
+}
+
+.voice-pack-actions {
+  align-items: center;
+  display: flex;
+  gap: 0.9rem;
+  justify-content: space-between;
 }
 </style>

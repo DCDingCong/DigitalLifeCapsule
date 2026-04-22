@@ -1,4 +1,11 @@
-import type { AdminLifeProactiveSettings, AdminLifeSpeechSettings } from './index'
+import type {
+  AdminLifeInteractionGovernanceSummary,
+  AdminLifeInterpretationSummary,
+  AdminLifeProactiveSettings,
+  AdminLifeSpeechSettings,
+  AdminLifeVoiceAssetPackageSummary,
+  AdminLifeVoicePackSummary,
+} from './index'
 
 import { describe, expect, it } from 'vitest'
 
@@ -8,6 +15,7 @@ import {
   parseAdminCreateLifeWorkspaceRequest,
   parseAdminPublishLifeWorkspaceRequest,
   parseAdminSensitiveReadRequest,
+  parseAdminUpsertProviderSecretProfileRequest,
   parseAdminUpdateLifeWorkspaceRequest,
   parseIdentityResolveRequest,
   parseMemoryReadRequest,
@@ -60,6 +68,33 @@ describe('life-customer-contracts request context and contracts', () => {
     pendingCorrectionSuggestedAt: undefined,
     pendingCorrectionSummary: undefined,
   }
+  const personaState = {
+    mode: 'supporting' as const,
+    reason: '最近会话以稳定承接和低压支持为主。',
+    stability: 'steady' as const,
+    updatedAt: '2026-04-22T06:00:00.000Z',
+  }
+  const interactionGovernance: AdminLifeInteractionGovernanceSummary = {
+    allowedProactiveTriggers: ['memory-follow-up', 'session-reopen'],
+    bufferMode: 'repair' as const,
+    eventTypes: ['repair-window-opened', 'boundary-softened'],
+    inertiaHours: 12,
+    intimacyCap: 'slow' as const,
+    irreversibleTraceWeight: 0.35,
+    refusalMode: 'soft' as const,
+    riskLevel: 'medium' as const,
+    summary: '当前处于修复窗口，允许低压跟进，但关系推进保持放缓。',
+    suppressedProactiveTriggers: ['cold-start', 'scheduled-check-in'],
+    updatedAt: '2026-04-22T06:05:00.000Z',
+  }
+  const interpretationSummary: AdminLifeInterpretationSummary = {
+    actionBiases: ['优先承接', '避免突然推进关系'],
+    emotionalImplications: ['谨慎靠近', '仍在观察对方反馈'],
+    summary: '更适合按修复期互动理解当前关系，不宜快速升温。',
+    topHypothesisKinds: ['repair', 'boundary-check'],
+    uncertaintyLevel: 'medium' as const,
+    updatedAt: '2026-04-22T06:06:00.000Z',
+  }
   const proactiveSettings: AdminLifeProactiveSettings = {
     allowedTriggers: ['session-reopen', 'memory-follow-up', 'scheduled-check-in'],
     enabled: true,
@@ -73,6 +108,55 @@ describe('life-customer-contracts request context and contracts', () => {
     rate: 1,
     voice: 'alloy',
   }
+  const voicePacks: AdminLifeVoicePackSummary[] = [
+    {
+      assetPackageId: '',
+      createdAt: '2026-04-22T05:55:00.000Z',
+      description: '根据当前语音设置自动生成的引用式语音包',
+      language: 'zh-CN',
+      lifeId: 'life-aurora',
+      model: 'gpt-4o-mini-tts',
+      name: 'Aurora 当前语音',
+      previewText: '你好，我会沿用当前启用的语音参数继续和你说话。',
+      primarySampleId: '',
+      provider: 'openai-compatible',
+      rate: 1,
+      sortOrder: 0,
+      sourceType: 'provider-reference',
+      updatedAt: '2026-04-22T05:55:00.000Z',
+      voiceId: 'alloy',
+      voicePackId: 'voice-pack-current',
+    },
+  ]
+  const voiceAssetPackages: AdminLifeVoiceAssetPackageSummary[] = [
+    {
+      assetIds: ['asset-aurora-sample-1'],
+      assetPackageId: 'asset-package-aurora',
+      createdAt: '2026-04-22T05:50:00.000Z',
+      description: 'Aurora 用户导入语音的本地资产包',
+      lifeId: 'life-aurora',
+      linkedVoicePackIds: ['voice-pack-current'],
+      linkedVoicePackNames: ['Aurora 当前语音'],
+      name: 'Aurora 当前语音 资产包',
+      primarySampleId: 'sample-aurora-1',
+      sampleCount: 1,
+      samples: [
+        {
+          assetId: 'asset-aurora-sample-1',
+          fileName: 'aurora-sample-1.wav',
+          importedAt: '2026-04-22T05:50:00.000Z',
+          isPrimary: true,
+          mimeType: 'audio/wav',
+          sampleId: 'sample-aurora-1',
+          sizeBytes: 20480,
+          voicePackId: 'voice-pack-current',
+          voicePackName: 'Aurora 当前语音',
+        },
+      ],
+      sourceType: 'sample-import',
+      updatedAt: '2026-04-22T05:55:00.000Z',
+    },
+  ]
 
   it('validates a unified request context', () => {
     expect(context.channel).toBe('wechat-miniapp')
@@ -116,6 +200,26 @@ describe('life-customer-contracts request context and contracts', () => {
     expect(adminRead.context.actorRole).toBe('platform-admin')
   })
 
+  it('validates provider secret draft inputs with preserveKeys', () => {
+    const request = parseAdminUpsertProviderSecretProfileRequest({
+      context: {
+        ...context,
+        actorRole: 'platform-admin',
+      },
+      profile: {
+        configJson: '{"baseUrl":"https://api.openai.com/v1"}',
+        label: 'OpenAI 主力通道',
+        preserveKeys: ['apiKey'],
+        profileType: 'model-provider',
+        summary: '用于正式模型路由的主力 Provider 档案',
+      },
+      reason: '更新 Provider 密钥档案',
+    })
+
+    expect(request.profile.preserveKeys).toEqual(['apiKey'])
+    expect(request.profile.profileType).toBe('model-provider')
+  })
+
   it('validates admin life workspace create, update and publish requests', () => {
     const createRequest = parseAdminCreateLifeWorkspaceRequest({
       context: {
@@ -123,6 +227,7 @@ describe('life-customer-contracts request context and contracts', () => {
         actorRole: 'platform-admin',
       },
       life: {
+        activeVoicePackId: 'voice-pack-current',
         configDraft: {
           gatewayRouteProfileId: 'route-default-chat',
           governanceProfileId: 'governance-steady-support',
@@ -140,6 +245,7 @@ describe('life-customer-contracts request context and contracts', () => {
         proactiveSettings,
         selfModel,
         speechSettings,
+        voicePacks,
         styleSummary: '温和、稳定、克制',
         summary: '擅长夜间长对话的数字生命。',
       },
@@ -151,6 +257,7 @@ describe('life-customer-contracts request context and contracts', () => {
         actorRole: 'platform-admin',
       },
       life: {
+        activeVoicePackId: 'voice-pack-current',
         configDraft: {
           model: 'gpt-5.4',
           tone: '温和稳定',
@@ -163,7 +270,9 @@ describe('life-customer-contracts request context and contracts', () => {
         isAvailable: true,
         lastPublishedAt: null,
         lifeId: 'life-aurora',
+        interactionGovernance,
         persona,
+        personaState,
         personaGovernance,
         proactiveSettings,
         sharedMemoryContent: '生命偏好延续未说完的话题。',
@@ -173,7 +282,10 @@ describe('life-customer-contracts request context and contracts', () => {
         status: 'draft',
         styleSummary: '温和、稳定、克制',
         summary: '擅长夜间长对话的数字生命。',
+        interpretationSummary,
         updatedAt: '2026-04-21T00:00:00.000Z',
+        voiceAssetPackages,
+        voicePacks,
       },
       reason: '更新生命草稿',
     })
@@ -191,10 +303,17 @@ describe('life-customer-contracts request context and contracts', () => {
     expect(createRequest.life.configDraft?.gatewayRouteProfileId).toBe('route-default-chat')
     expect(createRequest.life.personaGovernance?.autoCorrectionCooldownHours).toBe(12)
     expect(createRequest.life.proactiveSettings?.allowedTriggers).toContain('session-reopen')
+    expect(createRequest.life.activeVoicePackId).toBe('voice-pack-current')
+    expect(createRequest.life.voicePacks?.[0]?.voiceId).toBe('alloy')
     expect(updateRequest.life.configDraft.model).toBe('gpt-5.4')
     expect(updateRequest.life.persona.coreTraits).toContain('温和')
+    expect(updateRequest.life.personaState.mode).toBe('supporting')
+    expect(updateRequest.life.interactionGovernance?.riskLevel).toBe('medium')
     expect(updateRequest.life.personaGovernance.autoCorrectionEnabled).toBe(true)
+    expect(updateRequest.life.interpretationSummary?.uncertaintyLevel).toBe('medium')
     expect(updateRequest.life.speechSettings.model).toBe('gpt-4o-mini-tts')
+    expect(updateRequest.life.voiceAssetPackages[0]?.sampleCount).toBe(1)
+    expect(updateRequest.life.voicePacks[0]?.sourceType).toBe('provider-reference')
     expect(publishRequest.lifeId).toBe('life-aurora')
   })
 
@@ -205,6 +324,7 @@ describe('life-customer-contracts request context and contracts', () => {
         actorRole: 'platform-admin',
       },
       life: {
+        activeVoicePackId: 'voice-pack-current',
         configDraft: {
           model: 'gpt-5.4',
           tone: '温和稳定',
@@ -217,7 +337,9 @@ describe('life-customer-contracts request context and contracts', () => {
         isAvailable: true,
         lastPublishedAt: null,
         lifeId: 'life-aurora',
+        interactionGovernance,
         persona,
+        personaState,
         personaGovernance,
         proactiveSettings,
         sharedMemoryContent: '',
@@ -227,7 +349,10 @@ describe('life-customer-contracts request context and contracts', () => {
         status: 'draft',
         styleSummary: '温和、稳定、克制',
         summary: '擅长夜间长对话的数字生命。',
+        interpretationSummary,
         updatedAt: '2026-04-21T00:00:00.000Z',
+        voiceAssetPackages,
+        voicePacks,
       },
       reason: '保留草稿态空共享记忆',
     })
@@ -235,8 +360,14 @@ describe('life-customer-contracts request context and contracts', () => {
     expect(updateRequest.life.sharedMemoryContent).toBe('')
     expect(updateRequest.life.sharedMemorySummary).toBe('')
     expect(updateRequest.life.personaGovernance.autoCorrectionCount).toBe(0)
+    expect(updateRequest.life.personaState.reason).toContain('稳定承接')
     expect(updateRequest.life.proactiveSettings.enabled).toBe(true)
+    expect(updateRequest.life.interactionGovernance?.allowedProactiveTriggers).toContain('memory-follow-up')
     expect(updateRequest.life.speechSettings.voice).toBe('alloy')
+    expect(updateRequest.life.activeVoicePackId).toBe('voice-pack-current')
+    expect(updateRequest.life.voiceAssetPackages[0]?.sourceType).toBe('sample-import')
+    expect(updateRequest.life.voicePacks[0]?.name).toBe('Aurora 当前语音')
+    expect(updateRequest.life.interpretationSummary?.topHypothesisKinds).toContain('repair')
     expect(updateRequest.life.status).toBe('draft')
   })
 })

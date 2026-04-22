@@ -118,6 +118,48 @@ const PREVIEW_SCENARIO_LABELS: Record<string, string> = {
   'proactive-message': '主动消息预览',
   'session-turn': '会话回复预览',
 }
+const PERSONA_MODE_LABELS: Record<string, string> = {
+  engaging: '交流中',
+  observing: '观察中',
+  reflecting: '自省中',
+  supporting: '支持中',
+}
+const PERSONA_STABILITY_LABELS: Record<string, string> = {
+  steady: '稳定',
+  strained: '紧绷',
+  warming: '升温',
+}
+const GOVERNANCE_RISK_LABELS: Record<string, string> = {
+  high: '高风险',
+  low: '低风险',
+  medium: '中风险',
+}
+const GOVERNANCE_BUFFER_LABELS: Record<string, string> = {
+  boundary: '边界保护',
+  cooldown: '冷却窗口',
+  none: '常规运行',
+  repair: '修复窗口',
+}
+const GOVERNANCE_INTIMACY_CAP_LABELS: Record<string, string> = {
+  hold: '保持不推进',
+  normal: '正常推进',
+  slow: '缓慢推进',
+}
+const GOVERNANCE_REFUSAL_MODE_LABELS: Record<string, string> = {
+  firm: '坚定拒绝',
+  none: '无额外拒绝',
+  soft: '温和拒绝',
+}
+const INTERPRETATION_UNCERTAINTY_LABELS: Record<string, string> = {
+  high: '高不确定',
+  low: '低不确定',
+  medium: '中等不确定',
+}
+const VOICE_PACK_SOURCE_LABELS: Record<string, string> = {
+  builtin: '内置语音包',
+  'provider-reference': 'Provider 引用',
+  'user-imported': '用户导入',
+}
 
 export function getStudioRoleLabel(role: StudioAdminRole) {
   return ROLE_LABELS[role]
@@ -182,4 +224,63 @@ export function getStudioPlatformKindLabel(value: string) {
 
 export function getStudioPreviewScenarioLabel(value: string) {
   return PREVIEW_SCENARIO_LABELS[value] ?? value
+}
+
+export function getStudioPersonaStateLabel(input: { mode: string, stability: string }) {
+  const mode = PERSONA_MODE_LABELS[input.mode] ?? input.mode
+  const stability = PERSONA_STABILITY_LABELS[input.stability] ?? input.stability
+  return `${mode} / ${stability}`
+}
+
+export function getStudioGovernanceRiskLabel(value?: null | string) {
+  if (!value)
+    return '未标注'
+
+  return GOVERNANCE_RISK_LABELS[value] ?? value
+}
+
+export function getStudioGovernanceBufferLabel(value?: null | string) {
+  if (!value)
+    return '未标注'
+
+  return GOVERNANCE_BUFFER_LABELS[value] ?? value
+}
+
+export function getStudioGovernanceIntimacyCapLabel(value?: null | string) {
+  if (!value)
+    return '未标注'
+
+  return GOVERNANCE_INTIMACY_CAP_LABELS[value] ?? value
+}
+
+export function getStudioGovernanceRefusalModeLabel(value?: null | string) {
+  if (!value)
+    return '未标注'
+
+  return GOVERNANCE_REFUSAL_MODE_LABELS[value] ?? value
+}
+
+export function getStudioInterpretationUncertaintyLabel(value?: null | string) {
+  if (!value)
+    return '未标注'
+
+  return INTERPRETATION_UNCERTAINTY_LABELS[value] ?? value
+}
+
+export function getStudioVoicePackSourceLabel(value?: null | string) {
+  if (!value)
+    return '未标注'
+
+  return VOICE_PACK_SOURCE_LABELS[value] ?? value
+}
+
+export function getStudioVoiceAssetPackageSourceLabel(value?: null | string) {
+  if (!value)
+    return '未标注'
+
+  return {
+    'imported-package': '导入资产包',
+    'local-package': '本地资产包',
+    'sample-import': '样本导入',
+  }[value] ?? value
 }

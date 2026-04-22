@@ -46,6 +46,7 @@ import {
   array,
   boolean,
   integer,
+  maxValue,
   minLength,
   minValue,
   nullable,
@@ -66,6 +67,8 @@ const AdminLifeEmotionalBaselineSchema = picklist(['warm', 'calm', 'playful', 'g
 const AdminLifeProactivitySchema = picklist(['low', 'balanced', 'high'])
 const AdminLifeBoundaryStrengthSchema = picklist(['soft', 'balanced', 'firm'])
 const AdminLifeResponseRhythmSchema = picklist(['concise', 'balanced', 'detailed'])
+const AdminLifePersonaModeSchema = picklist(['observing', 'engaging', 'supporting', 'reflecting'])
+const AdminLifePersonaStabilitySchema = picklist(['steady', 'warming', 'strained'])
 
 export const ServiceModuleNameSchema = picklist([
   'admin',
@@ -238,6 +241,13 @@ export const AdminLifeSelfModelSchema = object({
   roleToUser: string(),
 })
 
+export const AdminLifePersonaStateSchema = object({
+  mode: AdminLifePersonaModeSchema,
+  reason: string(),
+  stability: AdminLifePersonaStabilitySchema,
+  updatedAt: NonEmptyStringSchema,
+})
+
 export const AdminLifePersonaGovernanceSchema = object({
   autoCorrectionCooldownHours: pipe(number(), integer(), minValue(0)),
   autoCorrectionCount: pipe(number(), integer(), minValue(0)),
@@ -284,6 +294,98 @@ export const AdminLifeSpeechSettingsSchema = object({
   voice: string(),
 })
 
+export const AdminLifeVoicePackSourceTypeSchema = picklist([
+  'builtin',
+  'provider-reference',
+  'user-imported',
+])
+
+export const AdminLifeVoicePackSampleSchema = object({
+  assetId: NonEmptyStringSchema,
+  fileName: NonEmptyStringSchema,
+  importedAt: NonEmptyStringSchema,
+  mimeType: NonEmptyStringSchema,
+  sampleId: NonEmptyStringSchema,
+  sizeBytes: pipe(number(), minValue(0)),
+})
+
+export const AdminLifeVoicePackSummarySchema = object({
+  assetPackageId: string(),
+  createdAt: NonEmptyStringSchema,
+  description: string(),
+  language: NonEmptyStringSchema,
+  lifeId: NonEmptyStringSchema,
+  model: string(),
+  name: NonEmptyStringSchema,
+  previewText: string(),
+  primarySampleId: string(),
+  provider: AdminLifeSpeechProviderSchema,
+  rate: number(),
+  sample: optional(AdminLifeVoicePackSampleSchema),
+  sortOrder: pipe(number(), integer(), minValue(0)),
+  sourceType: AdminLifeVoicePackSourceTypeSchema,
+  updatedAt: NonEmptyStringSchema,
+  voiceId: NonEmptyStringSchema,
+  voicePackId: NonEmptyStringSchema,
+})
+
+export const AdminLifeVoiceAssetPackageSourceTypeSchema = picklist([
+  'imported-package',
+  'local-package',
+  'sample-import',
+])
+
+export const AdminLifeVoiceAssetPackageSampleSummarySchema = object({
+  assetId: NonEmptyStringSchema,
+  fileName: NonEmptyStringSchema,
+  importedAt: NonEmptyStringSchema,
+  isPrimary: boolean(),
+  mimeType: NonEmptyStringSchema,
+  sampleId: NonEmptyStringSchema,
+  sizeBytes: pipe(number(), minValue(0)),
+  voicePackId: NonEmptyStringSchema,
+  voicePackName: NonEmptyStringSchema,
+})
+
+export const AdminLifeVoiceAssetPackageSummarySchema = object({
+  assetIds: array(NonEmptyStringSchema),
+  assetPackageId: NonEmptyStringSchema,
+  createdAt: NonEmptyStringSchema,
+  description: string(),
+  lifeId: NonEmptyStringSchema,
+  linkedVoicePackIds: array(NonEmptyStringSchema),
+  linkedVoicePackNames: array(NonEmptyStringSchema),
+  name: NonEmptyStringSchema,
+  primarySampleId: string(),
+  sampleCount: pipe(number(), integer(), minValue(0)),
+  samples: array(AdminLifeVoiceAssetPackageSampleSummarySchema),
+  sourceType: AdminLifeVoiceAssetPackageSourceTypeSchema,
+  updatedAt: NonEmptyStringSchema,
+})
+
+export const AdminLifeInteractionGovernanceSummarySchema = object({
+  allowedProactiveTriggers: array(AdminProactiveInteractionTaskTriggerSchema),
+  bufferMode: picklist(['none', 'repair', 'boundary', 'cooldown']),
+  eventTypes: array(string()),
+  inertiaHours: pipe(number(), minValue(0)),
+  intimacyCap: picklist(['hold', 'slow', 'normal']),
+  irreversibleTraceWeight: pipe(number(), minValue(0), maxValue(1)),
+  refusalMode: picklist(['none', 'soft', 'firm']),
+  riskLevel: picklist(['low', 'medium', 'high']),
+  summary: string(),
+  suppressedProactiveTriggers: array(AdminProactiveInteractionTaskTriggerSchema),
+  updatedAt: NonEmptyStringSchema,
+})
+
+export const AdminLifeInterpretationSummarySchema = object({
+  actionBiases: array(string()),
+  emotionalImplications: array(string()),
+  summary: string(),
+  topHypothesisKinds: array(string()),
+  uncertaintyLevel: picklist(['low', 'medium', 'high']),
+  updatedAt: NonEmptyStringSchema,
+})
+
 export const AdminLifeWorkspaceSummarySchema = object({
   displayName: NonEmptyStringSchema,
   hasConfigDraft: boolean(),
@@ -297,6 +399,7 @@ export const AdminLifeWorkspaceSummarySchema = object({
 })
 
 export const AdminLifeWorkspaceSchema = object({
+  activeVoicePackId: optional(nullable(NonEmptyStringSchema)),
   configDraft: AdminLifeConfigDraftSchema,
   createdAt: NonEmptyStringSchema,
   displayName: NonEmptyStringSchema,
@@ -306,7 +409,9 @@ export const AdminLifeWorkspaceSchema = object({
   lastPublishedAt: optional(nullable(NonEmptyStringSchema)),
   lifeConfigDraftId: optional(nullable(NonEmptyStringSchema)),
   lifeId: NonEmptyStringSchema,
+  interactionGovernance: optional(AdminLifeInteractionGovernanceSummarySchema),
   persona: AdminLifePersonaSchema,
+  personaState: AdminLifePersonaStateSchema,
   personaGovernance: AdminLifePersonaGovernanceSchema,
   proactiveSettings: AdminLifeProactiveSettingsSchema,
   // 共享记忆在草稿态允许为空，进入预览/发布前再由服务层收紧。
@@ -317,7 +422,10 @@ export const AdminLifeWorkspaceSchema = object({
   status: AdminLifeStatusSchema,
   styleSummary: NonEmptyStringSchema,
   summary: NonEmptyStringSchema,
+  interpretationSummary: optional(AdminLifeInterpretationSummarySchema),
   updatedAt: NonEmptyStringSchema,
+  voiceAssetPackages: array(AdminLifeVoiceAssetPackageSummarySchema),
+  voicePacks: array(AdminLifeVoicePackSummarySchema),
 })
 
 export const AdminWorkbenchResponseSchema = object({
@@ -334,6 +442,7 @@ export const AdminWorkbenchResponseSchema = object({
 export const AdminCreateLifeWorkspaceRequestSchema = object({
   context: RequestContextSchema,
   life: object({
+    activeVoicePackId: optional(nullable(NonEmptyStringSchema)),
     configDraft: optional(AdminLifeConfigDraftSchema),
     displayName: NonEmptyStringSchema,
     identity: optional(AdminLifeIdentitySchema),
@@ -346,6 +455,7 @@ export const AdminCreateLifeWorkspaceRequestSchema = object({
     speechSettings: optional(AdminLifeSpeechSettingsSchema),
     styleSummary: NonEmptyStringSchema,
     summary: NonEmptyStringSchema,
+    voicePacks: optional(array(AdminLifeVoicePackSummarySchema)),
   }),
   reason: NonEmptyStringSchema,
 })
@@ -406,6 +516,7 @@ export const AdminUpdateProactiveMessageResponseSchema = object({
 export const AdminProviderSecretDraftInputSchema = object({
   configJson: NonEmptyStringSchema,
   label: NonEmptyStringSchema,
+  preserveKeys: optional(array(NonEmptyStringSchema)),
   profileId: optional(nullable(NonEmptyStringSchema)),
   profileType: ProviderSecretProfileTypeSchema,
   summary: NonEmptyStringSchema,
@@ -557,12 +668,21 @@ export type AdminLifeConfigDraft = InferOutput<typeof AdminLifeConfigDraftSchema
 export type AdminLifeIdentity = InferOutput<typeof AdminLifeIdentitySchema>
 export type AdminLifePersona = InferOutput<typeof AdminLifePersonaSchema>
 export type AdminLifeSelfModel = InferOutput<typeof AdminLifeSelfModelSchema>
+export type AdminLifePersonaState = InferOutput<typeof AdminLifePersonaStateSchema>
 export type AdminLifePersonaGovernance = InferOutput<typeof AdminLifePersonaGovernanceSchema>
 export type AdminProactiveInteractionTaskTrigger = InferOutput<typeof AdminProactiveInteractionTaskTriggerSchema>
 export type AdminLifeProactiveSettings = InferOutput<typeof AdminLifeProactiveSettingsSchema>
 export type AdminLifeSpeechProvider = InferOutput<typeof AdminLifeSpeechProviderSchema>
 export type AdminLifeSpeechFormat = InferOutput<typeof AdminLifeSpeechFormatSchema>
 export type AdminLifeSpeechSettings = InferOutput<typeof AdminLifeSpeechSettingsSchema>
+export type AdminLifeVoicePackSourceType = InferOutput<typeof AdminLifeVoicePackSourceTypeSchema>
+export type AdminLifeVoicePackSample = InferOutput<typeof AdminLifeVoicePackSampleSchema>
+export type AdminLifeVoicePackSummary = InferOutput<typeof AdminLifeVoicePackSummarySchema>
+export type AdminLifeVoiceAssetPackageSourceType = InferOutput<typeof AdminLifeVoiceAssetPackageSourceTypeSchema>
+export type AdminLifeVoiceAssetPackageSampleSummary = InferOutput<typeof AdminLifeVoiceAssetPackageSampleSummarySchema>
+export type AdminLifeVoiceAssetPackageSummary = InferOutput<typeof AdminLifeVoiceAssetPackageSummarySchema>
+export type AdminLifeInteractionGovernanceSummary = InferOutput<typeof AdminLifeInteractionGovernanceSummarySchema>
+export type AdminLifeInterpretationSummary = InferOutput<typeof AdminLifeInterpretationSummarySchema>
 export type AdminLifeWorkspaceSummary = InferOutput<typeof AdminLifeWorkspaceSummarySchema>
 export type AdminLifeWorkspace = InferOutput<typeof AdminLifeWorkspaceSchema>
 export type AdminWorkbenchResponse = InferOutput<typeof AdminWorkbenchResponseSchema>
@@ -643,6 +763,7 @@ export interface ProviderSecretProfileRepository {
   upsertDraft: (input: {
     config: Record<string, string>
     label: string
+    preserveKeys?: string[]
     profileId?: string | null
     profileType: ProviderSecretProfile['profileType']
     summary: string

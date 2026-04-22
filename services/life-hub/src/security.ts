@@ -72,9 +72,16 @@ export function decryptSecretConfig(payload: string, secretKey: string) {
   return JSON.parse(decrypted) as Record<string, string>
 }
 
+function shouldMaskSecretField(key: string) {
+  return /key|secret|token|password|credential/i.test(key)
+}
+
 export function maskSecretConfig(config: Record<string, string>) {
   return Object.fromEntries(
     Object.entries(config).map(([key, value]) => {
+      if (!shouldMaskSecretField(key))
+        return [key, value]
+
       if (value.length <= 4)
         return [key, '****']
 
