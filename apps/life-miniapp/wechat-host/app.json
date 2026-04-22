@@ -1,0 +1,37 @@
+{
+  "pages": [
+    "pages/login",
+    "pages/lives",
+    "pages/recent",
+    "pages/life",
+    "pages/chat",
+    "pages/account"
+  ],
+  "window": {
+    "navigationBarBackgroundColor": "#05050A",
+    "navigationBarTextStyle": "white",
+    "navigationBarTitleText": "数字生命",
+    "backgroundColor": "#05050A",
+    "backgroundTextStyle": "light",
+    "navigationStyle": "custom"
+  },
+  "tabBar": {
+    "custom": true,
+    "list": [
+      {
+        "pagePath": "pages/lives",
+        "text": "生命"
+      },
+      {
+        "pagePath": "pages/recent",
+        "text": "最近"
+      },
+      {
+        "pagePath": "pages/account",
+        "text": "我的"
+      }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

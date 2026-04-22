@@ -1,0 +1,33 @@
+<view class="page-shell">
+  <view class="page-backdrop">
+    <view class="space-gradient"></view>
+    <view class="aurora-blob blob-one"></view>
+    <view class="aurora-blob blob-two"></view>
+    <view class="aurora-blob blob-three"></view>
+  </view>
+
+  <view class="page-core">
+    <view class="login-stage">
+      <view class="life-source">
+        <view class="source-halo"></view>
+        <view class="source-ring"></view>
+        <view class="source-ring secondary"></view>
+        <view class="source-core"></view>
+      </view>
+
+      <view class="hero-stack center">
+        <text class="overline">生命连接</text>
+        <text class="large-title">一段相遇，在此开始</text>
+        <text class="body-copy">{{subtitle}}</text>
+      </view>
+    </view>
+
+    <button class="floating-pill-button login-primary-action" hover-class="press-hover" loading="{{isSubmitting}}" bindtap="authorizeAndEnter">
+      {{isSubmitting ? '登录中…' : '登录'}}
+    </button>
+
+    <view wx:if="{{message}}" class="status-message">
+      <text>{{message}}</text>
+    </view>
+  </view>
+</view>

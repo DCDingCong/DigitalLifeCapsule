@@ -2,7 +2,13 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
-import { findMiniappLifeLabel, formatMiniappSavedAt, getMiniappLifeLabel } from '@/display'
+import MiniappTabBar from '@/MiniappTabBar.vue'
+import {
+  getMiniappLifeActionLabel,
+  getMiniappLifeInitial,
+  getMiniappLifeLabel,
+  getMiniappLifeTagline,
+} from '@/display'
 import { listStoredSessions, miniappClient, miniappState } from '@/runtime'
 
 const router = useRouter()
@@ -10,6 +16,9 @@ const errorMessage = ref('')
 
 const recentSessions = computed(() =>
   miniappState.userId ? listStoredSessions(miniappState.userId) : [],
+)
+const recentSessionMap = computed(() =>
+  new Map(recentSessions.value.map(session => [session.lifeId, session])),
 )
 
 async function loadLives() {
@@ -26,11 +35,30 @@ async function loadLives() {
   }
 }
 
-async function openLife(lifeId: string, options?: { reentry?: boolean }) {
+async function openPrimaryAction(lifeId: string, isAvailable: boolean) {
+  if (!isAvailable)
+    return
+
+  miniappState.currentLifeId = lifeId
+  if (recentSessionMap.value.has(lifeId)) {
+    await router.push({
+      path: `/chat/${lifeId}`,
+      query: { from: 'lives' },
+    })
+    return
+  }
+
+  await router.push({
+    path: `/life/${lifeId}`,
+    query: { from: 'lives' },
+  })
+}
+
+async function openLifeHome(lifeId: string) {
   miniappState.currentLifeId = lifeId
   await router.push({
-    path: `/chat/${lifeId}`,
-    query: options?.reentry ? { reentry: 'true' } : undefined,
+    path: `/life/${lifeId}`,
+    query: { from: 'lives' },
   })
 }
 
@@ -41,65 +69,66 @@ onMounted(() => {
 
 <template>
   <main class="screen">
-    <section class="page-card">
-      <header class="page-header">
-        <div>
-          <p class="eyebrow">
-            统一生命目录
-          </p>
-          <h1>选择一个数字生命开始对话</h1>
-        </div>
-        <button class="ghost-button" @click="router.push('/')">
-          切换登录
-        </button>
+    <section class="page-surface">
+      <header class="page-hero">
+        <p class="eyebrow">
+          生命
+        </p>
+        <h1>今天想和谁继续？</h1>
+        <p class="lead">
+          当前账号：{{ miniappState.displayName || miniappState.userId }}。这里优先承接“选一个生命开始”与“回到已建立的关系”两种动作。
+        </p>
       </header>
 
-      <p class="lead">
-        当前用户：{{ miniappState.displayName || miniappState.userId }}
-      </p>
-
-      <div class="life-grid">
-        <article v-for="life in miniappState.lives" :key="life.lifeId" class="life-card">
-          <p class="life-name">
-            {{ getMiniappLifeLabel({ displayName: life.displayName, lifeId: life.lifeId }) }}
-          </p>
-          <p class="life-summary">
-            {{ life.summary }}
-          </p>
-          <button class="primary-button" @click="openLife(life.lifeId)">
-            进入会话
-          </button>
-        </article>
-      </div>
-
-      <section class="reentry-panel">
-        <header class="sub-header">
-          <h2>最近回流恢复</h2>
-          <p>优先恢复完整会话，如果会话缺失，再退回生命主页。</p>
-        </header>
-        <div v-if="recentSessions.length === 0" class="empty-state">
-          还没有最近会话，先进入任意生命聊一轮。
-        </div>
-        <ul v-else class="session-list">
-          <li v-for="session in recentSessions" :key="session.sessionId" class="session-item">
-            <div>
-              <p class="session-title">
-                {{ findMiniappLifeLabel(session.lifeId, miniappState.lives) }}
+      <div class="life-list">
+        <article v-for="life in miniappState.lives" :key="life.lifeId" class="life-row">
+          <div class="life-row-main">
+            <div class="life-avatar">
+              {{ getMiniappLifeInitial(life.lifeId) }}
+            </div>
+            <div class="life-copy">
+              <div class="life-row-head">
+                <p class="life-title">
+                  {{ getMiniappLifeLabel({ displayName: life.displayName, lifeId: life.lifeId }) }}
+                </p>
+                <span class="status-pill" :class="life.isAvailable ? 'success' : 'muted'">
+                  {{ recentSessionMap.has(life.lifeId) ? '继续关系' : '初次认识' }}
+                </span>
+              </div>
+              <p class="life-tagline">
+                {{ getMiniappLifeTagline({ lifeId: life.lifeId, summary: life.summary }) }}
               </p>
-              <p class="session-meta">
-                最近保存：{{ formatMiniappSavedAt(session.savedAt) }}
+              <p class="life-summary">
+                {{ life.summary }}
               </p>
             </div>
-            <button class="secondary-button" @click="openLife(session.lifeId, { reentry: true })">
-              恢复最近会话
+          </div>
+
+          <div class="action-row compact">
+            <button
+              class="primary-button"
+              :disabled="!life.isAvailable"
+              @click="openPrimaryAction(life.lifeId, life.isAvailable)"
+            >
+              {{
+                getMiniappLifeActionLabel({
+                  hasStoredSession: recentSessionMap.has(life.lifeId),
+                  isAvailable: life.isAvailable,
+                })
+              }}
             </button>
-          </li>
-        </ul>
-      </section>
+            <button class="ghost-button" @click="openLifeHome(life.lifeId)">
+              查看主页
+            </button>
+          </div>
+        </article>
+      </div>
 
       <p v-if="errorMessage" class="status-message danger">
         {{ errorMessage }}
       </p>
     </section>
+
+    <MiniappTabBar />
   </main>
 </template>

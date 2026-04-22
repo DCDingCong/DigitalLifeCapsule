@@ -1,0 +1,91 @@
+<view class="page-shell with-tabbar">
+  <view class="page-backdrop">
+    <view class="space-gradient"></view>
+    <view class="aurora-blob blob-one"></view>
+    <view class="aurora-blob blob-two"></view>
+    <view class="aurora-blob blob-three"></view>
+  </view>
+
+  <view class="page-core">
+    <view class="large-title-group">
+      <text class="overline">生命</text>
+      <text class="large-title">灵魂的橱窗</text>
+      <text class="body-copy">当前账号 {{displayName}}。这里优先承接“选一个生命开始”和“回到已建立的关系”。</text>
+    </view>
+
+    <view class="glass-slice">
+      <text class="section-title">今天想和谁继续？</text>
+      <text class="body-copy">卡片本身进入生命主页，右侧对话按钮则直接把你送回聊天现场。</text>
+    </view>
+
+    <view wx:if="{{isLoading}}" class="glass-slice">
+      <text class="body-copy">正在读取生命目录，让每一段关系慢慢浮出来…</text>
+    </view>
+
+    <view class="life-list">
+      <view
+        wx:for="{{lifeCards}}"
+        wx:key="lifeId"
+        class="glass-card life-card {{item.auraClass}}"
+        data-life-id="{{item.lifeId}}"
+        bindtap="openLifeHome"
+      >
+        <view class="life-card-head">
+          <view class="life-avatar-shell">
+            <view class="avatar-glow"></view>
+            <view class="avatar-ring"></view>
+            <view class="avatar-core">
+              <text>{{item.lifeInitial}}</text>
+            </view>
+          </view>
+
+          <view class="life-card-copy">
+            <view class="headline-row">
+              <text class="life-name">{{item.lifeLabel}}</text>
+              <text class="glass-chip {{item.presenceTone}}">{{item.presenceLabel}}</text>
+            </view>
+            <text class="life-tagline">{{item.tagline}}</text>
+            <text class="life-summary">{{item.summary}}</text>
+          </view>
+
+          <button
+            class="icon-orb-button"
+            hover-class="press-hover"
+            data-available="{{item.isAvailable}}"
+            data-life-id="{{item.lifeId}}"
+            catchtap="openPrimaryAction"
+          >
+            ↗
+          </button>
+        </view>
+
+        <view class="button-row full">
+          <button class="ghost-pill-button small" hover-class="press-hover" data-life-id="{{item.lifeId}}" catchtap="openLifeHome">
+            查看主页
+          </button>
+          <button
+            class="floating-pill-button small"
+            hover-class="press-hover"
+            data-available="{{item.isAvailable}}"
+            data-life-id="{{item.lifeId}}"
+            disabled="{{!item.isAvailable}}"
+            catchtap="openPrimaryAction"
+          >
+            {{item.primaryLabel}}
+          </button>
+        </view>
+
+        <text class="micro-copy">{{item.actionHint}}</text>
+      </view>
+    </view>
+
+    <view wx:if="{{!lifeCards.length && !isLoading}}" class="empty-card">
+      <text class="empty-title">当前还没有可见生命</text>
+      <text class="body-copy">等生命目录准备好后，这里会像一排排悬浮的玻璃卡片一样出现。</text>
+    </view>
+
+    <view wx:if="{{errorMessage}}" class="status-message">
+      <text>{{errorMessage}}</text>
+    </view>
+  </view>
+</view>

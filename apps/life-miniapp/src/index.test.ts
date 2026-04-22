@@ -3,9 +3,13 @@ import { describe, expect, it } from 'vitest'
 import {
   findMiniappLifeLabel,
   formatMiniappSavedAt,
+  getMiniappChatOpeningLine,
   getMiniappBoundaryStateLabel,
   getMiniappHealthStatusLabel,
+  getMiniappLifeActionLabel,
+  getMiniappNotificationPermissionLabel,
   getMiniappRelationStateLabel,
+  getMiniappRecoveryHint,
 } from './display'
 import {
   C9_ROLLOUT_ORDER,
@@ -62,6 +66,42 @@ describe('life-miniapp display labels', () => {
   it('formats stored session display with life label and local time', () => {
     expect(findMiniappLifeLabel('life-aurora', [])).toBe('极光 Aurora')
     expect(formatMiniappSavedAt('2026-04-21T12:34:56.000Z')).toMatch(/\d{2}\/\d{2}/)
+  })
+
+  it('keeps user-facing action, notification and recovery copy aligned with the formal miniapp pages', () => {
+    expect(getMiniappLifeActionLabel({
+      hasStoredSession: true,
+      isAvailable: true,
+    })).toBe('继续聊天')
+    expect(getMiniappNotificationPermissionLabel('granted')).toBe('已允许')
+    expect(getMiniappRecoveryHint({
+      hasSession: true,
+      reentry: true,
+    })).toBe('我们已经帮你回到最近一次聊天现场。')
+  })
+
+  it('uses gentle opening lines instead of raw technical copy in chat', () => {
+    expect(getMiniappChatOpeningLine({
+      hasSession: true,
+      lifeLabel: '极光 Aurora',
+      memories: {
+        privateMemories: [{
+          content: 'demo',
+          createdAt: '2026-04-21T00:00:00.000Z',
+          keywords: [],
+          lifeId: 'life-aurora',
+          memoryId: 'pm-demo',
+          relationId: 'life-aurora:user-demo',
+          retention: 'long-term',
+          status: 'active',
+          summary: '用户偏好夜间慢聊。',
+          updatedAt: '2026-04-21T00:00:00.000Z',
+          userId: 'user-demo',
+        }],
+        sharedMemories: [],
+      },
+      relation: null,
+    })).toContain('用户偏好夜间慢聊。')
   })
 })
 

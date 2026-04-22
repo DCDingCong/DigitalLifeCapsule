@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type {
-  LifeDirectoryEntry,
   MemoryReadResponse,
   RelationReadResponse,
   SessionTurnResponse,
@@ -10,11 +9,13 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import {
-  getMiniappBoundaryStateLabel,
+  getMiniappChatOpeningLine,
+  getMiniappContinuationHint,
+  getMiniappLifeInitial,
   getMiniappLifeLabel,
-  getMiniappRelationStateLabel,
+  getMiniappLifeTagline,
+  getMiniappRecoveryHint,
 } from '@/display'
-import { resolveProactiveReentryTarget } from '@/multi-end-policies'
 import {
   buildMiniappContext,
   loadStoredSession,
@@ -30,8 +31,10 @@ interface ChatMessage {
 
 const route = useRoute()
 const router = useRouter()
+
 const draft = ref('')
 const errorMessage = ref('')
+const isLoading = ref(true)
 const isSending = ref(false)
 const relation = ref<RelationReadResponse['relation']>(null)
 const memories = ref<MemoryReadResponse>({
@@ -41,8 +44,9 @@ const memories = ref<MemoryReadResponse>({
 const messages = ref<ChatMessage[]>([])
 
 const lifeId = computed(() => route.params.lifeId as string)
+const fromPage = computed(() => route.query.from === 'recent' ? 'recent' : 'lives')
 const currentLife = computed(() =>
-  miniappState.lives.find((item: LifeDirectoryEntry) => item.lifeId === lifeId.value) ?? null,
+  miniappState.lives.find(item => item.lifeId === lifeId.value) ?? null,
 )
 const currentLifeLabel = computed(() =>
   getMiniappLifeLabel({
@@ -53,27 +57,80 @@ const currentLifeLabel = computed(() =>
 const storedSession = computed(() =>
   miniappState.userId ? loadStoredSession(lifeId.value, miniappState.userId) : null,
 )
+const reentryHint = computed(() =>
+  getMiniappRecoveryHint({
+    hasSession: Boolean(storedSession.value),
+    reentry: route.query.reentry === 'true',
+  }),
+)
+const continuationHint = computed(() =>
+  getMiniappContinuationHint({
+    lifeSummary: currentLife.value?.summary,
+    memories: memories.value,
+    relation: relation.value,
+  }),
+)
 
-async function refreshContext() {
+async function ensureBaseData() {
   if (!miniappState.userId) {
     await router.replace('/')
-    return
+    return false
   }
 
-  const context = buildMiniappContext(lifeId.value, storedSession.value?.sessionId)
-  const [relationResult, memoryResult] = await Promise.all([
-    miniappClient.readRelation({ context }),
-    miniappClient.readContextMemories({ context, limit: 5 }),
-  ])
+  if (miniappState.lives.length === 0)
+    miniappState.lives = await miniappClient.listLives(miniappState.userId)
 
-  relation.value = relationResult.relation
-  memories.value = memoryResult
+  miniappState.currentLifeId = lifeId.value
+  return true
+}
+
+function seedOpeningMessage() {
+  if (messages.value.length > 0)
+    return
+
+  messages.value = [
+    {
+      content: getMiniappChatOpeningLine({
+        hasSession: Boolean(storedSession.value),
+        lifeLabel: currentLifeLabel.value,
+        memories: memories.value,
+        relation: relation.value,
+      }),
+      role: 'assistant',
+    },
+  ]
+}
+
+async function refreshContext() {
+  const ready = await ensureBaseData()
+  if (!ready)
+    return
+
+  isLoading.value = true
+  errorMessage.value = ''
+
+  try {
+    const context = buildMiniappContext(lifeId.value, storedSession.value?.sessionId)
+    const [relationResult, memoryResult] = await Promise.all([
+      miniappClient.readRelation({ context }),
+      miniappClient.readContextMemories({ context, limit: 3 }),
+    ])
+
+    relation.value = relationResult.relation
+    memories.value = memoryResult
+    seedOpeningMessage()
+  }
+  catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '会话语境加载失败，请稍后再试。'
+  }
+  finally {
+    isLoading.value = false
+  }
 }
 
 async function sendTurn() {
-  if (!draft.value.trim()) {
+  if (!draft.value.trim())
     return
-  }
 
   isSending.value = true
   errorMessage.value = ''
@@ -111,42 +168,22 @@ async function sendTurn() {
   }
 }
 
-function triggerReentry() {
-  const target = resolveProactiveReentryTarget({
-    hasLifeContext: true,
-    hasSessionContext: Boolean(storedSession.value),
-    lifeAvailable: Boolean(currentLife.value),
+function goBack() {
+  void router.push({
+    path: `/life/${lifeId.value}`,
+    query: { from: fromPage.value },
   })
-
-  if (target === 'chat') {
-    messages.value.push({
-      content: `已恢复到你和 ${currentLifeLabel.value} 最近一次会话，我们会沿用上次语境继续。`,
-      role: 'system',
-    })
-    return
-  }
-
-  if (target === 'life-home') {
-    messages.value.push({
-      content: '找不到最近会话，但生命仍可用，已退回生命主页语境。',
-      role: 'system',
-    })
-    return
-  }
-
-  void router.push('/lives')
 }
 
-onMounted(async () => {
-  if (!miniappState.userId) {
-    await router.replace('/')
-    return
-  }
+function openLifeHome() {
+  void router.push({
+    path: `/life/${lifeId.value}`,
+    query: { from: fromPage.value },
+  })
+}
 
-  await refreshContext()
-  if (route.query.reentry === 'true') {
-    triggerReentry()
-  }
+onMounted(() => {
+  void refreshContext()
 })
 
 watch(lifeId, () => {
@@ -156,63 +193,48 @@ watch(lifeId, () => {
 </script>
 
 <template>
-  <main class="screen">
-    <section class="page-card">
-      <header class="page-header">
+  <main class="screen secondary-screen">
+    <section class="page-surface">
+      <header class="secondary-topbar">
+        <button class="ghost-button" @click="goBack">
+          {{ fromPage === 'recent' ? '返回最近' : '返回主页' }}
+        </button>
+        <button class="ghost-button" @click="openLifeHome">
+          查看主页
+        </button>
+      </header>
+
+      <header class="chat-hero">
+        <div class="life-avatar">
+          {{ getMiniappLifeInitial(lifeId) }}
+        </div>
         <div>
           <p class="eyebrow">
             会话页
           </p>
           <h1>{{ currentLifeLabel }}</h1>
-        </div>
-        <div class="header-actions">
-          <button class="ghost-button" @click="router.push('/lives')">
-            返回生命目录
-          </button>
-          <button class="secondary-button" @click="triggerReentry">
-            模拟主动回流
-          </button>
+          <p class="lead compact-lead">
+            {{ getMiniappLifeTagline({ lifeId, summary: currentLife?.summary }) }}
+          </p>
         </div>
       </header>
 
-      <div class="context-grid">
-        <article class="context-card">
-          <h2>关系概况</h2>
-          <p>状态：{{ getMiniappRelationStateLabel(relation?.relationshipState) }}</p>
-          <p>边界：{{ getMiniappBoundaryStateLabel(relation?.boundaryState) }}</p>
-          <p>亲密度：{{ relation?.intimacyScore ?? 0 }}</p>
-        </article>
-        <article class="context-card">
-          <h2>共享记忆</h2>
-          <ul v-if="memories.sharedMemories.length > 0" class="compact-list">
-            <li v-for="memory in memories.sharedMemories" :key="memory.memoryId">
-              {{ memory.summary }}
-            </li>
-          </ul>
-          <p v-else class="empty-state">
-            这位生命当前还没有公开展示的共享记忆。
-          </p>
-        </article>
-        <article class="context-card">
-          <h2>私有记忆</h2>
-          <ul v-if="memories.privateMemories.length > 0" class="compact-list">
-            <li v-for="memory in memories.privateMemories" :key="memory.memoryId">
-              {{ memory.summary }}
-            </li>
-          </ul>
-          <p v-else class="empty-state">
-            你和这位生命之间暂时还没有沉淀出的私有记忆。
-          </p>
-        </article>
-      </div>
+      <section class="context-banner">
+        <p class="context-title">
+          {{ reentryHint }}
+        </p>
+        <p class="context-copy">
+          {{ continuationHint }}
+        </p>
+      </section>
 
       <section class="chat-panel">
-        <div class="chat-log">
+        <div class="chat-log formal-chat">
+          <article v-if="isLoading && messages.length === 0" class="chat-bubble system">
+            正在装配这次会话的当前语境…
+          </article>
           <article v-for="(message, index) in messages" :key="`${message.role}-${index}`" :class="['chat-bubble', message.role]">
             {{ message.content }}
-          </article>
-          <article v-if="messages.length === 0" class="chat-bubble system">
-            先发一条消息，我们会用真实 `life-hub` 返回的数据继续这段关系。
           </article>
         </div>
 
@@ -224,7 +246,7 @@ watch(lifeId, () => {
             rows="4"
           />
           <button class="primary-button" :disabled="isSending" @click="sendTurn">
-            {{ isSending ? '发送中…' : '发送并继续会话' }}
+            {{ isSending ? '发送中…' : '发送' }}
           </button>
         </div>
       </section>

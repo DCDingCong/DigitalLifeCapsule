@@ -3,7 +3,12 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { getMiniappHealthStatusLabel } from '@/display'
-import { miniappClient, miniappState, setMiniappIdentity } from '@/runtime'
+import {
+  miniappClient,
+  miniappState,
+  resolveMiniappHomePath,
+  setMiniappIdentity,
+} from '@/runtime'
 
 const router = useRouter()
 const channelUserId = ref('wx-user-1')
@@ -24,7 +29,7 @@ async function enterMiniapp() {
     })
 
     if (identity.bindingStatus !== 'bound' || !identity.user) {
-      message.value = '这个渠道身份还没有绑定平台用户，请先使用演示账号 wx-user-1。'
+      message.value = '当前微信身份还没有绑定到平台账号，请先完成绑定后再进入。'
       return
     }
 
@@ -34,7 +39,7 @@ async function enterMiniapp() {
       userId: identity.user.userId,
     })
     miniappState.lives = await miniappClient.listLives(identity.user.userId)
-    await router.push('/lives')
+    await router.push(resolveMiniappHomePath(identity.user.userId))
   }
   catch (error) {
     message.value = error instanceof Error ? error.message : '登录失败，请稍后再试。'
@@ -46,14 +51,14 @@ async function enterMiniapp() {
 </script>
 
 <template>
-  <main class="screen">
-    <section class="hero-card">
+  <main class="screen auth-screen">
+    <section class="auth-panel">
       <p class="eyebrow">
         微信首发端
       </p>
-      <h1>中文友好的数字生命入口</h1>
+      <h1>进入你的数字生命入口</h1>
       <p class="lead">
-        这里先把最小首发链路跑通：统一账号解析、生命目录选择、会话进入和最近回流恢复。
+        先用统一账号进入，再从“生命”或“最近”继续。这个入口优先服务高频、轻量、可继续的小程序体验。
       </p>
 
       <div class="field-group">
@@ -67,17 +72,30 @@ async function enterMiniapp() {
       </div>
 
       <button class="primary-button" :disabled="isSubmitting" @click="enterMiniapp">
-        {{ isSubmitting ? '登录中…' : '进入生命目录' }}
+        {{ isSubmitting ? '进入中…' : '进入数字生命' }}
       </button>
 
-      <p class="hint">
-        当前演示账号：`wx-user-1`
-      </p>
-      <p v-if="message" class="status-message danger">
+      <section class="auth-meta">
+        <div>
+          <p class="meta-label">
+            演示微信身份
+          </p>
+          <p class="meta-value mono">
+            wx-user-1
+          </p>
+        </div>
+        <div>
+          <p class="meta-label">
+            服务状态
+          </p>
+          <p class="meta-value">
+            {{ getMiniappHealthStatusLabel(miniappState.healthStatus) }}
+          </p>
+        </div>
+      </section>
+
+      <p v-if="message" class="status-message danger auth-message">
         {{ message }}
-      </p>
-      <p v-else class="status-message">
-        服务健康状态：{{ getMiniappHealthStatusLabel(miniappState.healthStatus) }}
       </p>
     </section>
   </main>

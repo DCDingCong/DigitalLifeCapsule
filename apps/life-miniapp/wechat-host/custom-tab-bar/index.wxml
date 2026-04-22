@@ -1,0 +1,32 @@
+<view class="tabbar-shell">
+  <view class="tabbar-pod">
+    <view
+      wx:for="{{items}}"
+      wx:key="pagePath"
+      class="tab-item {{selected === index ? 'is-active' : ''}}"
+      data-index="{{index}}"
+      data-path="{{item.pagePath}}"
+      bindtap="switchTab"
+    >
+      <view class="tab-icon">
+        <view wx:if="{{item.key === 'lives'}}" class="icon-life">
+          <view class="icon-life-ring"></view>
+          <view class="icon-life-core"></view>
+        </view>
+
+        <view wx:if="{{item.key === 'recent'}}" class="icon-recent">
+          <view class="icon-recent-wave wave-one"></view>
+          <view class="icon-recent-wave wave-two"></view>
+        </view>
+
+        <view wx:if="{{item.key === 'account'}}" class="icon-account">
+          <view class="icon-account-head"></view>
+          <view class="icon-account-body"></view>
+        </view>
+      </view>
+
+      <text class="tab-label">{{item.text}}</text>
+      <view wx:if="{{selected === index}}" class="tab-glow"></view>
+    </view>
+  </view>
+</view>

@@ -1,0 +1,118 @@
+<view class="page-shell with-tabbar">
+  <view class="page-backdrop">
+    <view class="space-gradient"></view>
+    <view class="aurora-blob blob-one"></view>
+    <view class="aurora-blob blob-two"></view>
+    <view class="aurora-blob blob-three"></view>
+  </view>
+
+  <view class="page-core">
+    <view class="large-title-group">
+      <text class="overline">最近</text>
+      <text class="large-title">最近连接</text>
+      <text class="body-copy">这里优先把你带回最近一次仍然有余温的关系现场。</text>
+    </view>
+
+    <view class="glass-slice">
+      <view class="headline-row">
+        <view>
+          <text class="section-title">通知状态</text>
+          <text class="body-copy">{{notificationSummary}}</text>
+        </view>
+        <text class="glass-chip tone-soft">{{notificationPermissionLabel}}</text>
+      </view>
+    </view>
+
+    <view wx:if="{{isLoading}}" class="glass-slice">
+      <text class="body-copy">正在整理最近会话和关系涟漪…</text>
+    </view>
+
+    <view wx:if="{{spotlightItem}}" class="list-group-card">
+      <view class="glass-card {{spotlightItem.auraClass}}">
+        <view class="list-section-header">
+          <text class="overline">最近信号</text>
+          <text class="section-title">默认先回到最接近当下的一段连接</text>
+        </view>
+
+        <view class="signal-row">
+          <view class="signal-avatar-shell">
+            <view class="avatar-glow"></view>
+            <view class="avatar-ring"></view>
+            <view class="avatar-core">
+              <text>{{spotlightItem.lifeInitial}}</text>
+            </view>
+          </view>
+
+          <view class="signal-copy">
+            <view class="headline-row">
+              <text class="life-name">{{spotlightItem.lifeLabel}}</text>
+              <view class="inline-row">
+                <view class="signal-dot"></view>
+                <text class="timestamp">{{spotlightItem.savedAtLabel}}</text>
+              </view>
+            </view>
+            <text class="life-tagline">{{spotlightItem.tagline}}</text>
+            <text class="body-copy">{{spotlightItem.summary}}</text>
+          </view>
+        </view>
+
+        <view class="button-row full">
+          <button class="floating-pill-button small" hover-class="press-hover" data-life-id="{{spotlightItem.lifeId}}" bindtap="openRecentChat">
+            继续聊天
+          </button>
+          <button class="ghost-pill-button small" hover-class="press-hover" data-life-id="{{spotlightItem.lifeId}}" bindtap="openLifeHome">
+            回到主页
+          </button>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{continuationItems.length > 0}}" class="group-stack">
+      <view class="list-section-header">
+        <text class="overline">继续连接</text>
+        <text class="section-title">其余最近关系</text>
+      </view>
+
+      <view wx:for="{{continuationItems}}" wx:key="sessionId" class="glass-slice {{item.auraClass}}">
+        <view class="slice-row">
+          <view class="signal-avatar-shell">
+            <view class="avatar-glow"></view>
+            <view class="avatar-ring"></view>
+            <view class="avatar-core">
+              <text>{{item.lifeInitial}}</text>
+            </view>
+          </view>
+
+          <view class="signal-copy">
+            <view class="headline-row">
+              <text class="life-name">{{item.lifeLabel}}</text>
+              <text class="timestamp">{{item.savedAtLabel}}</text>
+            </view>
+            <text class="life-summary">{{item.summary}}</text>
+          </view>
+
+          <button class="icon-orb-button" hover-class="press-hover" data-life-id="{{item.lifeId}}" bindtap="openRecentChat">
+            ↗
+          </button>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{!spotlightItem && !isLoading}}" class="empty-card">
+      <text class="empty-title">这里还没有最近关系</text>
+      <text class="body-copy">先从任意一个生命开始聊一轮，之后“最近”会自动变成你的默认继续入口。</text>
+      <view class="button-row full">
+        <button class="floating-pill-button small" hover-class="press-hover" bindtap="openLifeDirectory">
+          去看看生命
+        </button>
+        <button class="ghost-pill-button small" hover-class="press-hover" bindtap="openAccount">
+          去我的设置
+        </button>
+      </view>
+    </view>
+
+    <view wx:if="{{errorMessage}}" class="status-message">
+      <text>{{errorMessage}}</text>
+    </view>
+  </view>
+</view>

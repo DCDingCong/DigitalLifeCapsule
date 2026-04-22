@@ -1,0 +1,106 @@
+<view class="page-shell with-tabbar">
+  <view class="page-backdrop">
+    <view class="space-gradient"></view>
+    <view class="aurora-blob blob-one"></view>
+    <view class="aurora-blob blob-two"></view>
+    <view class="aurora-blob blob-three"></view>
+  </view>
+
+  <view class="page-core">
+    <view class="large-title-group">
+      <text class="overline">我的</text>
+      <text class="large-title">秩序的控制</text>
+      <text class="body-copy">账号、渠道和通知都在这里收口，但不会打断你继续聊天的主路径。</text>
+    </view>
+
+    <view class="glass-card">
+      <view class="hero-meta">
+        <view class="signal-avatar-shell theme-aurora">
+          <view class="avatar-glow"></view>
+          <view class="avatar-ring"></view>
+          <view class="avatar-core">
+            <text>{{displayInitial}}</text>
+          </view>
+        </view>
+
+        <view class="hero-copy">
+          <text class="section-title">{{displayName}}</text>
+          <text class="body-copy">已绑定到统一平台账号的小程序身份</text>
+          <text class="micro-copy mono">{{userId}}</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="glass-card">
+      <view class="list-section-header">
+        <text class="section-title">账号与渠道</text>
+        <text class="body-copy">这里展示当前登录身份和渠道绑定信息。</text>
+      </view>
+
+      <view class="settings-group">
+        <view class="setting-row">
+          <view class="setting-meta">
+            <text class="setting-title">当前昵称</text>
+            <text class="setting-subtitle">微信前台用户展示名</text>
+          </view>
+          <text class="info-value">{{displayName}}</text>
+        </view>
+
+        <view class="setting-row">
+          <view class="setting-meta">
+            <text class="setting-title">微信身份</text>
+            <text class="setting-subtitle">当前接入渠道 ID</text>
+          </view>
+          <text class="info-value mono">{{channelUserId}}</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="glass-card">
+      <view class="headline-row">
+        <view>
+          <text class="section-title">通知状态</text>
+          <text class="body-copy">{{notificationSummary}}</text>
+        </view>
+        <text class="glass-chip tone-signal">{{notificationPermissionLabel}}</text>
+      </view>
+
+      <view class="settings-group">
+        <view class="setting-row">
+          <view class="setting-meta">
+            <text class="setting-title">系统通知</text>
+            <text class="setting-subtitle">决定系统层级是否允许接收提醒</text>
+          </view>
+          <switch checked="{{systemNotificationsEnabled}}" color="#88A5FF" bindchange="onSystemSwitchChange" />
+        </view>
+
+        <view class="setting-row">
+          <view class="setting-meta">
+            <text class="setting-title">主动消息提醒</text>
+            <text class="setting-subtitle">决定是否把新的续接消息优先带回最近页</text>
+          </view>
+          <switch checked="{{proactiveNotificationsEnabled}}" color="#A691FF" bindchange="onProactiveSwitchChange" />
+        </view>
+      </view>
+
+      <view class="button-row full">
+        <button class="floating-pill-button small" hover-class="press-hover" bindtap="enableNotifications">
+          开启通知
+        </button>
+        <button class="ghost-pill-button small" hover-class="press-hover" bindtap="openSystemSettings">
+          去系统设置
+        </button>
+      </view>
+    </view>
+
+    <view class="button-row full">
+      <button class="ghost-pill-button small" hover-class="press-hover" bindtap="goRecent">
+        回到最近
+      </button>
+    </view>
+
+    <button class="danger-card" hover-class="press-hover" bindtap="logout">
+      退出当前账号
+    </button>
+  </view>
+</view>

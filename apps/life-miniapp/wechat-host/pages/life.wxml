@@ -1,0 +1,73 @@
+<view class="page-shell with-fixed-cta">
+  <view class="page-backdrop">
+    <view class="space-gradient"></view>
+    <view class="aurora-blob blob-one"></view>
+    <view class="aurora-blob blob-two"></view>
+    <view class="aurora-blob blob-three"></view>
+  </view>
+
+  <view class="page-core">
+    <view class="hero-stage {{auraClass}}">
+      <view class="hero-aura"></view>
+      <view class="hero-content">
+        <view class="hero-avatar-shell {{auraClass}}">
+          <view class="avatar-glow"></view>
+          <view class="avatar-ring"></view>
+          <view class="avatar-core">
+            <text>{{lifeInitial}}</text>
+          </view>
+        </view>
+
+        <view class="hero-stack center">
+          <text class="overline">生命主页</text>
+          <text class="title-secondary">{{lifeLabel}}</text>
+          <text class="body-copy">{{tagline}}</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="hero-panel">
+      <view class="headline-row">
+        <view>
+          <text class="section-title">关系延续提示</text>
+          <text class="body-copy">{{recoveryHint}}</text>
+        </view>
+        <text class="glass-chip tone-signal">{{relationStateLabel}}</text>
+      </view>
+
+      <view wx:if="{{isLoading}}" class="continuation-well">
+        <text class="body-copy">正在装配这位生命和你的当前关系语境…</text>
+      </view>
+
+      <view wx:else class="detail-stack">
+        <view class="continuation-well">
+          <text class="section-title">上次停下来的地方</text>
+          <text>{{continuationHint}}</text>
+          <text class="micro-copy">{{relationSubcopy}}</text>
+        </view>
+
+        <view class="glass-slice">
+          <text class="section-title">最近可从哪里继续</text>
+          <text class="body-copy">{{topicSummaryCopy}}</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="button-row full">
+      <button class="ghost-pill-button small" hover-class="press-hover" bindtap="goBack">
+        {{fromPage === 'recent' ? '返回最近' : '返回生命'}}
+      </button>
+      <text class="micro-copy">{{isAvailable ? '你会先进入一段安静、连续的 1 对 1 会话。' : '当前生命暂时无法继续互动。'}}</text>
+    </view>
+
+    <view wx:if="{{errorMessage}}" class="status-message">
+      <text>{{errorMessage}}</text>
+    </view>
+  </view>
+
+  <view class="cta-dock">
+    <button class="floating-pill-button" hover-class="press-hover" disabled="{{!isAvailable}}" bindtap="openChat">
+      {{isAvailable ? primaryLabel : '暂不可继续'}}
+    </button>
+  </view>
+</view>

@@ -1,0 +1,73 @@
+<view class="page-shell">
+  <view class="page-backdrop">
+    <view class="space-gradient"></view>
+    <view class="aurora-blob blob-one"></view>
+    <view class="aurora-blob blob-two"></view>
+    <view class="aurora-blob blob-three"></view>
+  </view>
+
+  <view class="page-core">
+    <view class="chat-nav">
+      <view class="nav-side">
+        <button class="ghost-pill-button small" hover-class="press-hover" bindtap="goBack">
+          {{fromPage === 'recent' ? '返回最近' : '返回主页'}}
+        </button>
+      </view>
+
+      <view class="hero-stack center">
+        <text class="micro-copy">1v1 会话</text>
+        <text class="section-title">{{lifeLabel}}</text>
+      </view>
+
+      <button class="ghost-pill-button small" hover-class="press-hover" bindtap="openLifeHome">
+        查看主页
+      </button>
+    </view>
+
+    <view wx:if="{{showContextToast}}" class="context-toast">
+      <view class="signal-dot"></view>
+      <text class="micro-copy">{{reentryHint}}</text>
+    </view>
+
+    <view class="chat-scroll-shell {{auraClass}}">
+      <scroll-view class="chat-log" scroll-y="true" scroll-into-view="{{scrollIntoView}}">
+        <view class="chat-stack">
+          <view wx:if="{{isLoading && messages.length === 0}}" class="bubble system">
+            <text>正在装配这次会话的当前语境…</text>
+          </view>
+
+          <view wx:for="{{messages}}" wx:key="id" id="{{item.id}}" class="bubble {{item.role}}">
+            <text>{{item.content}}</text>
+          </view>
+        </view>
+      </scroll-view>
+    </view>
+
+    <view class="glass-slice">
+      <text class="section-title">关系提示</text>
+      <text class="body-copy">{{continuationHint}}</text>
+    </view>
+
+    <view class="composer-dock">
+      <view class="composer-input-wrap">
+        <view class="glass-input-shell">
+          <textarea
+            class="glass-textarea"
+            maxlength="-1"
+            placeholder="输入一句你想继续的话…"
+            value="{{draft}}"
+            bindinput="onDraftInput"
+          />
+        </view>
+      </view>
+
+      <button class="send-arrow-button" hover-class="press-hover" loading="{{isSending}}" bindtap="sendTurn">
+        ↑
+      </button>
+    </view>
+
+    <view wx:if="{{errorMessage}}" class="status-message">
+      <text>{{errorMessage}}</text>
+    </view>
+  </view>
+</view>
