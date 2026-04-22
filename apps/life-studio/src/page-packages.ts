@@ -20,6 +20,7 @@ export type StudioPageId
     | 'relation-detail'
     | 'session-list'
     | 'config-center-home'
+    | 'capability-config'
     | 'provider-secret-list'
     | 'model-route-list'
     | 'voice-profile-list'
@@ -65,6 +66,7 @@ export const STUDIO_PAGE_PACKAGES: StudioPagePackageDefinition[] = [
     id: 'config-center',
     pages: [
       { id: 'config-center-home', path: '/config-center', summary: '查看配置中台总览与正式发布状态。' },
+      { id: 'capability-config', path: '/config-center/capability-config', summary: '维护生命级能力配置草稿与正式发布。' },
       { id: 'provider-secret-list', path: '/config-center/provider-secrets', summary: '维护 Provider 与密钥档案。' },
       { id: 'model-route-list', path: '/config-center/model-routes', summary: '维护网关与模型路由档案。' },
       { id: 'voice-profile-list', path: '/config-center/voice-profiles', summary: '维护语音与表达档案。' },

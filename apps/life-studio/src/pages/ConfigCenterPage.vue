@@ -115,6 +115,9 @@ onMounted(() => {
         </ul>
 
         <div class="action-row">
+          <button class="ghost-button" @click="router.push('/config-center/capability-config')">
+            生命能力配置
+          </button>
           <button class="ghost-button" @click="router.push('/config-center/model-routes')">
             网关与模型路由
           </button>

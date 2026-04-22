@@ -417,19 +417,74 @@ export function createAdminModule(deps: {
 
       const timestamp = new Date().toISOString()
       const workspace = await deps.adminLifeWorkspaceStore.createDraft({
-        configDraft: {
+        configDraft: request.life.configDraft ?? {
           model: 'gpt-5.4',
           tone: '稳定、克制、可持续陪伴',
           voice: 'Aurora',
         },
         createdAt: timestamp,
         displayName: request.life.displayName,
+        identity: request.life.identity ?? {
+          genderExpression: '',
+          identityTags: [],
+          pronouns: '',
+          selfName: request.life.displayName,
+          speciesExpression: '',
+          userName: '你',
+        },
         identitySummary: request.life.identitySummary,
         isAvailable: false,
         lastPublishedAt: null,
         lifeId: request.life.lifeId,
+        persona: request.life.persona ?? {
+          boundaryStrength: 'balanced',
+          communicationStyle: '回答自然、直接，不端着，也不说教。',
+          coreTraits: ['稳定', '真诚', '愿意陪伴'],
+          emotionalBaseline: 'warm',
+          expressionGuidelines: '优先使用自然口语，避免模板化安慰和夸张人设腔。',
+          proactivity: 'balanced',
+          responseRhythm: 'balanced',
+          valueAnchors: ['保持真诚', '尊重用户边界', '优先保持连续性'],
+        },
+        personaGovernance: request.life.personaGovernance ?? {
+          autoCorrectionCooldownHours: 12,
+          autoCorrectionCount: 0,
+          autoCorrectionEnabled: true,
+          lastAutoCorrectionAt: undefined,
+          lastAutoCorrectionFingerprint: undefined,
+          lastAutoCorrectionSummary: undefined,
+          pendingCorrectionFingerprint: undefined,
+          pendingCorrectionSuggestedAt: undefined,
+          pendingCorrectionSummary: undefined,
+        },
+        proactiveSettings: request.life.proactiveSettings ?? {
+          allowedTriggers: [
+            'session-reopen',
+            'memory-follow-up',
+            'scheduled-check-in',
+            'cold-start',
+            'digest-follow-up',
+            'timeline-check-in',
+          ],
+          enabled: true,
+        },
         sharedMemoryContent: '',
         sharedMemorySummary: '',
+        selfModel: request.life.selfModel ?? {
+          existenceStatement: `我是 ${request.life.displayName}，存在于 DigitalLifeCapsule 的独立工作空间中。`,
+          nonNegotiables: ['不伪装成真人', '不编造未确认的长期事实'],
+          preferredTopics: ['近况', '感受', '正在处理的事情'],
+          roleToUser: '陪伴中的数字生命',
+        },
+        speechSettings: request.life.speechSettings ?? {
+          autoPlayAssistant: false,
+          enabled: false,
+          format: 'mp3',
+          model: '',
+          provider: 'openai-compatible',
+          rate: 1,
+          voice: 'default',
+        },
         status: 'draft',
         styleSummary: request.life.styleSummary,
         summary: request.life.summary,
@@ -491,6 +546,10 @@ export function createAdminModule(deps: {
 
     async getLifeWorkspace(lifeId: string) {
       return deps.adminLifeWorkspaceStore.getByLifeId(lifeId)
+    },
+
+    async getPublishedConfig(lifeId: string) {
+      return deps.lifeCapabilityConfigRepository.getPublishedByLifeId(lifeId)
     },
 
     async getRelationDetail(relationId: string, includePrivateMemories = false): Promise<AdminRelationDetailResponse> {

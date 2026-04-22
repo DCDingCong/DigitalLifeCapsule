@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
 import AuditCenterPage from './pages/AuditCenterPage.vue'
+import CapabilityConfigPage from './pages/CapabilityConfigPage.vue'
 import ConfigCenterPage from './pages/ConfigCenterPage.vue'
 import CreateLifePage from './pages/CreateLifePage.vue'
 import DashboardPage from './pages/DashboardPage.vue'
@@ -61,6 +62,11 @@ export const router = createRouter({
       component: ConfigCenterPage,
       meta: { requiresAuth: true },
       path: '/config-center',
+    },
+    {
+      component: CapabilityConfigPage,
+      meta: { requiresAuth: true },
+      path: '/config-center/capability-config',
     },
     {
       component: ProviderSecretsPage,

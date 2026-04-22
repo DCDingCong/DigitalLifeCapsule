@@ -42,6 +42,8 @@ const LIFE_HUB_ROUTE_GUIDE = [
   { method: 'POST', path: '/api/v1/admin/auth/login', summary: '后台管理员登录' },
   { method: 'GET', path: '/api/v1/admin/auth/me', summary: '读取当前后台管理员会话' },
   { method: 'GET', path: '/api/v1/admin/workbench', summary: '后台工作台总览' },
+  { method: 'GET', path: '/api/v1/admin/config/{lifeId}', summary: '读取生命当前已发布能力配置' },
+  { method: 'POST', path: '/api/v1/admin/publish-config', summary: '正式发布生命能力配置' },
   { method: 'GET', path: '/api/v1/admin/provider-secrets', summary: '读取配置中台的 Provider 与密钥档案' },
   { method: 'GET', path: '/api/v1/admin/platform-configs', summary: '读取配置中台的平台配置档案' },
   { method: 'POST', path: '/api/v1/admin/lives/{lifeId}/preview', summary: '执行真实链路预览' },
@@ -79,6 +81,30 @@ function sendNotFound(response: ServerResponse) {
 
 function createId(prefix: string) {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+function decodePathParam(value: string) {
+  try {
+    return decodeURIComponent(value)
+  }
+  catch {
+    return value
+  }
+}
+
+function hasNonEmptyText(value: unknown) {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+function getValidationErrorMessage(error: unknown) {
+  if (!error || typeof error !== 'object')
+    return null
+
+  const maybeIssues = (error as { issues?: Array<{ message?: string }> }).issues
+  if (!Array.isArray(maybeIssues) || maybeIssues.length === 0)
+    return null
+
+  return maybeIssues[0]?.message ?? 'Request validation failed.'
 }
 
 function getBearerToken(request: IncomingMessage) {
@@ -256,6 +282,32 @@ export function createLifeHubServer(options: LifeHubServerOptions): LifeHubServe
           return
         }
 
+        if (request.method === 'GET' && segments[3] === 'config' && segments.length === 5) {
+          const lifeId = decodePathParam(segments[4] ?? '')
+          if (!lifeId)
+            throw new HttpError(400, 'lifeId is required.', 'INVALID_LIFE_ID')
+
+          const result = await modules.admin.getPublishedConfig(lifeId)
+          sendJson(response, 200, result)
+          return
+        }
+
+        if (request.method === 'POST' && pathname === '/api/v1/admin/publish-config') {
+          const body = await readJsonBody(request)
+          const lifeId = (body?.config as Record<string, string> | undefined)?.lifeId
+            ?? (body?.context as Record<string, string> | undefined)?.lifeId
+            ?? 'platform-config-center'
+          const requestWithContext = withAdminContext({
+            accountId: auth.account.accountId,
+            lifeId,
+            requestBody: body,
+            sessionId: auth.session.sessionId,
+          })
+          const result = await modules.admin.publishConfig(requestWithContext as never)
+          sendJson(response, 200, result)
+          return
+        }
+
         if (request.method === 'GET' && pathname === '/api/v1/admin/dashboard') {
           const lifeId = url.searchParams.get('lifeId')
           if (!lifeId)
@@ -412,7 +464,7 @@ export function createLifeHubServer(options: LifeHubServerOptions): LifeHubServe
         }
 
         if (request.method === 'GET' && segments[3] === 'relations' && segments.length === 5) {
-          const relationId = segments[4]
+          const relationId = decodePathParam(segments[4] ?? '')
           if (!relationId)
             throw new HttpError(400, 'relationId is required.', 'INVALID_RELATION_ID')
           const includePrivateMemories = url.searchParams.get('includePrivateMemories') === 'true'
@@ -442,7 +494,7 @@ export function createLifeHubServer(options: LifeHubServerOptions): LifeHubServe
         }
 
         if (request.method === 'POST' && segments[3] === 'proactive-messages' && segments.length === 5) {
-          const relationId = segments[4]
+          const relationId = decodePathParam(segments[4] ?? '')
           if (!relationId)
             throw new HttpError(400, 'relationId is required.', 'INVALID_RELATION_ID')
           const body = await readJsonBody(request)
@@ -544,12 +596,25 @@ export function createLifeHubServer(options: LifeHubServerOptions): LifeHubServe
 
           if (request.method === 'POST' && segments[5] === 'publish') {
             const body = await readJsonBody(request)
+            const workspace = await modules.admin.getLifeWorkspace(lifeId)
+            if (!workspace)
+              throw new HttpError(404, 'The requested life workspace does not exist.', 'LIFE_NOT_FOUND')
+            if (!hasNonEmptyText(workspace.sharedMemoryContent) || !hasNonEmptyText(workspace.sharedMemorySummary)) {
+              throw new HttpError(
+                400,
+                '发布前需要先补全共享记忆正文和摘要。',
+                'INVALID_LIFE_WORKSPACE_STATE',
+              )
+            }
             const requestWithContext = withAdminContext({
               accountId: auth.account.accountId,
               lifeId,
               requestBody: {
                 ...(body ?? {}),
                 lifeId,
+                reason: hasNonEmptyText((body as { reason?: unknown } | null)?.reason)
+                  ? (body as { reason: string }).reason
+                  : '从后台直接执行生命整包发布',
               },
               sessionId: auth.session.sessionId,
             })
@@ -633,6 +698,15 @@ export function createLifeHubServer(options: LifeHubServerOptions): LifeHubServe
         sendJson(response, error.statusCode, {
           error: error.code,
           message: error.message,
+        })
+        return
+      }
+
+      const validationMessage = getValidationErrorMessage(error)
+      if (validationMessage) {
+        sendJson(response, 400, {
+          error: 'VALIDATION_ERROR',
+          message: validationMessage,
         })
         return
       }

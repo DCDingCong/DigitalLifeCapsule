@@ -45,7 +45,9 @@ import {
 import {
   array,
   boolean,
+  integer,
   minLength,
+  minValue,
   nullable,
   number,
   object,
@@ -59,6 +61,11 @@ import {
 
 const NonEmptyStringSchema = pipe(string(), minLength(1))
 const OptionalStringMapSchema = record(string(), string())
+
+const AdminLifeEmotionalBaselineSchema = picklist(['warm', 'calm', 'playful', 'guarded', 'serious'])
+const AdminLifeProactivitySchema = picklist(['low', 'balanced', 'high'])
+const AdminLifeBoundaryStrengthSchema = picklist(['soft', 'balanced', 'firm'])
+const AdminLifeResponseRhythmSchema = picklist(['concise', 'balanced', 'detailed'])
 
 export const ServiceModuleNameSchema = picklist([
   'admin',
@@ -204,6 +211,79 @@ export const AdminLifeConfigDraftSchema = object({
   voiceExpressionProfileId: optional(nullable(NonEmptyStringSchema)),
 })
 
+export const AdminLifeIdentitySchema = object({
+  genderExpression: string(),
+  identityTags: array(string()),
+  pronouns: string(),
+  selfName: NonEmptyStringSchema,
+  speciesExpression: string(),
+  userName: NonEmptyStringSchema,
+})
+
+export const AdminLifePersonaSchema = object({
+  boundaryStrength: AdminLifeBoundaryStrengthSchema,
+  communicationStyle: string(),
+  coreTraits: array(string()),
+  emotionalBaseline: AdminLifeEmotionalBaselineSchema,
+  expressionGuidelines: string(),
+  proactivity: AdminLifeProactivitySchema,
+  responseRhythm: AdminLifeResponseRhythmSchema,
+  valueAnchors: array(string()),
+})
+
+export const AdminLifeSelfModelSchema = object({
+  existenceStatement: string(),
+  nonNegotiables: array(string()),
+  preferredTopics: array(string()),
+  roleToUser: string(),
+})
+
+export const AdminLifePersonaGovernanceSchema = object({
+  autoCorrectionCooldownHours: pipe(number(), integer(), minValue(0)),
+  autoCorrectionCount: pipe(number(), integer(), minValue(0)),
+  autoCorrectionEnabled: boolean(),
+  lastAutoCorrectionAt: optional(string()),
+  lastAutoCorrectionFingerprint: optional(string()),
+  lastAutoCorrectionSummary: optional(string()),
+  pendingCorrectionFingerprint: optional(string()),
+  pendingCorrectionSuggestedAt: optional(string()),
+  pendingCorrectionSummary: optional(string()),
+})
+
+export const AdminProactiveInteractionTaskTriggerSchema = picklist([
+  'session-reopen',
+  'memory-follow-up',
+  'scheduled-check-in',
+  'cold-start',
+  'digest-follow-up',
+  'timeline-check-in',
+])
+
+export const AdminLifeProactiveSettingsSchema = object({
+  allowedTriggers: array(AdminProactiveInteractionTaskTriggerSchema),
+  enabled: boolean(),
+})
+
+export const AdminLifeSpeechProviderSchema = picklist([
+  'openai-compatible',
+])
+
+export const AdminLifeSpeechFormatSchema = picklist([
+  'mp3',
+  'opus',
+  'wav',
+])
+
+export const AdminLifeSpeechSettingsSchema = object({
+  autoPlayAssistant: boolean(),
+  enabled: boolean(),
+  format: AdminLifeSpeechFormatSchema,
+  model: string(),
+  provider: AdminLifeSpeechProviderSchema,
+  rate: number(),
+  voice: string(),
+})
+
 export const AdminLifeWorkspaceSummarySchema = object({
   displayName: NonEmptyStringSchema,
   hasConfigDraft: boolean(),
@@ -220,13 +300,20 @@ export const AdminLifeWorkspaceSchema = object({
   configDraft: AdminLifeConfigDraftSchema,
   createdAt: NonEmptyStringSchema,
   displayName: NonEmptyStringSchema,
+  identity: AdminLifeIdentitySchema,
   identitySummary: NonEmptyStringSchema,
   isAvailable: boolean(),
   lastPublishedAt: optional(nullable(NonEmptyStringSchema)),
   lifeConfigDraftId: optional(nullable(NonEmptyStringSchema)),
   lifeId: NonEmptyStringSchema,
-  sharedMemoryContent: NonEmptyStringSchema,
-  sharedMemorySummary: NonEmptyStringSchema,
+  persona: AdminLifePersonaSchema,
+  personaGovernance: AdminLifePersonaGovernanceSchema,
+  proactiveSettings: AdminLifeProactiveSettingsSchema,
+  // 共享记忆在草稿态允许为空，进入预览/发布前再由服务层收紧。
+  sharedMemoryContent: string(),
+  sharedMemorySummary: string(),
+  selfModel: AdminLifeSelfModelSchema,
+  speechSettings: AdminLifeSpeechSettingsSchema,
   status: AdminLifeStatusSchema,
   styleSummary: NonEmptyStringSchema,
   summary: NonEmptyStringSchema,
@@ -247,9 +334,16 @@ export const AdminWorkbenchResponseSchema = object({
 export const AdminCreateLifeWorkspaceRequestSchema = object({
   context: RequestContextSchema,
   life: object({
+    configDraft: optional(AdminLifeConfigDraftSchema),
     displayName: NonEmptyStringSchema,
+    identity: optional(AdminLifeIdentitySchema),
     identitySummary: NonEmptyStringSchema,
     lifeId: NonEmptyStringSchema,
+    persona: optional(AdminLifePersonaSchema),
+    personaGovernance: optional(AdminLifePersonaGovernanceSchema),
+    proactiveSettings: optional(AdminLifeProactiveSettingsSchema),
+    selfModel: optional(AdminLifeSelfModelSchema),
+    speechSettings: optional(AdminLifeSpeechSettingsSchema),
     styleSummary: NonEmptyStringSchema,
     summary: NonEmptyStringSchema,
   }),
@@ -460,6 +554,15 @@ export type AdminPublishConfigRequest = InferOutput<typeof AdminPublishConfigReq
 export type AdminPublishConfigResponse = InferOutput<typeof AdminPublishConfigResponseSchema>
 export type AdminLifeStatus = InferOutput<typeof AdminLifeStatusSchema>
 export type AdminLifeConfigDraft = InferOutput<typeof AdminLifeConfigDraftSchema>
+export type AdminLifeIdentity = InferOutput<typeof AdminLifeIdentitySchema>
+export type AdminLifePersona = InferOutput<typeof AdminLifePersonaSchema>
+export type AdminLifeSelfModel = InferOutput<typeof AdminLifeSelfModelSchema>
+export type AdminLifePersonaGovernance = InferOutput<typeof AdminLifePersonaGovernanceSchema>
+export type AdminProactiveInteractionTaskTrigger = InferOutput<typeof AdminProactiveInteractionTaskTriggerSchema>
+export type AdminLifeProactiveSettings = InferOutput<typeof AdminLifeProactiveSettingsSchema>
+export type AdminLifeSpeechProvider = InferOutput<typeof AdminLifeSpeechProviderSchema>
+export type AdminLifeSpeechFormat = InferOutput<typeof AdminLifeSpeechFormatSchema>
+export type AdminLifeSpeechSettings = InferOutput<typeof AdminLifeSpeechSettingsSchema>
 export type AdminLifeWorkspaceSummary = InferOutput<typeof AdminLifeWorkspaceSummarySchema>
 export type AdminLifeWorkspace = InferOutput<typeof AdminLifeWorkspaceSchema>
 export type AdminWorkbenchResponse = InferOutput<typeof AdminWorkbenchResponseSchema>

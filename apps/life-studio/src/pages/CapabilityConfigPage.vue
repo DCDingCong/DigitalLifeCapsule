@@ -7,6 +7,7 @@ import StudioShell from '@/StudioShell.vue'
 
 const errorMessage = ref('')
 const isLoading = ref(true)
+const isPublishing = ref(false)
 const isSaving = ref(false)
 const selectedLifeId = ref('')
 const publishedConfig = ref<Awaited<ReturnType<typeof studioClient.getPublishedConfig>> | null>(null)
@@ -19,11 +20,60 @@ const configDraft = reactive({
 })
 
 const availableLives = computed(() => workbench.value?.lives ?? [])
+const canPublish = computed(() =>
+  Boolean(
+    workspace.value
+    && configDraft.model.trim()
+    && configDraft.tone.trim()
+    && configDraft.voice.trim(),
+  ),
+)
 
 function syncDraft() {
   configDraft.model = workspace.value?.configDraft.model ?? ''
   configDraft.tone = workspace.value?.configDraft.tone ?? ''
   configDraft.voice = workspace.value?.configDraft.voice ?? ''
+}
+
+function buildWorkspaceDraft() {
+  if (!workspace.value)
+    return null
+
+  return {
+    ...workspace.value,
+    configDraft: {
+      gatewayRouteProfileId: workspace.value.configDraft.gatewayRouteProfileId ?? null,
+      governanceProfileId: workspace.value.configDraft.governanceProfileId ?? null,
+      model: configDraft.model.trim(),
+      tone: configDraft.tone.trim(),
+      voice: configDraft.voice.trim(),
+      voiceExpressionProfileId: workspace.value.configDraft.voiceExpressionProfileId ?? null,
+    },
+  }
+}
+
+function buildPublishedConfig(input: NonNullable<typeof workspace.value>) {
+  const timestamp = new Date().toISOString()
+  const currentConfigId = publishedConfig.value?.configId
+    ?? `cfg-${input.lifeId.replace(/^life-/, '')}`
+
+  return {
+    configId: currentConfigId,
+    createdAt: publishedConfig.value?.createdAt ?? timestamp,
+    lifeId: input.lifeId,
+    profile: {
+      gatewayRouteProfileId: input.configDraft.gatewayRouteProfileId ?? '',
+      governanceProfileId: input.configDraft.governanceProfileId ?? '',
+      model: input.configDraft.model,
+      tone: input.configDraft.tone,
+      voice: input.configDraft.voice,
+      voiceExpressionProfileId: input.configDraft.voiceExpressionProfileId ?? '',
+    },
+    publishedVersionId: publishedConfig.value?.publishedVersionId ?? null,
+    scope: publishedConfig.value?.scope ?? 'admin-managed',
+    status: 'published' as const,
+    updatedAt: timestamp,
+  }
 }
 
 async function loadCapabilityConfig() {
@@ -54,33 +104,53 @@ async function loadCapabilityConfig() {
 }
 
 async function saveDraftConfig() {
-  if (!workspace.value)
-    return
+  const nextWorkspace = buildWorkspaceDraft()
+  if (!nextWorkspace)
+    return null
 
   isSaving.value = true
   errorMessage.value = ''
 
   try {
-    const response = await studioClient.updateLifeWorkspace(workspace.value.lifeId, {
-      context: createStudioContext(workspace.value.lifeId),
-      life: {
-        ...workspace.value,
-        configDraft: {
-          model: configDraft.model,
-          tone: configDraft.tone,
-          voice: configDraft.voice,
-        },
-      },
+    const response = await studioClient.updateLifeWorkspace(nextWorkspace.lifeId, {
+      context: createStudioContext(nextWorkspace.lifeId),
+      life: nextWorkspace,
       reason: '从能力配置页更新草稿配置',
     })
     workspace.value = response.workspace
     syncDraft()
+    return response.workspace
   }
   catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '草稿配置保存失败。'
+    return null
   }
   finally {
     isSaving.value = false
+  }
+}
+
+async function publishDraftConfig() {
+  const savedWorkspace = await saveDraftConfig()
+  if (!savedWorkspace)
+    return
+
+  isPublishing.value = true
+  errorMessage.value = ''
+
+  try {
+    await studioClient.publishConfig({
+      config: buildPublishedConfig(savedWorkspace),
+      context: createStudioContext(savedWorkspace.lifeId),
+      reason: '从能力配置页正式发布生命能力配置',
+    })
+    publishedConfig.value = await studioClient.getPublishedConfig(savedWorkspace.lifeId)
+  }
+  catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '正式发布能力配置失败。'
+  }
+  finally {
+    isPublishing.value = false
   }
 }
 
@@ -131,7 +201,7 @@ onMounted(() => {
         <header class="section-heading">
           <div>
             <h2>草稿配置</h2>
-            <p>管理员在这里维护即将进入发布链路的生命配置。</p>
+            <p>管理员在这里维护即将进入发布链路的生命配置。本页只调整模型、语气和语音，平台档案引用沿用生命详情页。</p>
           </div>
         </header>
 
@@ -154,6 +224,9 @@ onMounted(() => {
           <div class="action-row field-span">
             <button class="primary-button" :disabled="isSaving" @click="void saveDraftConfig()">
               {{ isSaving ? '保存中…' : '保存草稿配置' }}
+            </button>
+            <button class="secondary-button" :disabled="isPublishing || !canPublish" @click="void publishDraftConfig()">
+              {{ isPublishing ? '发布中…' : '正式发布当前配置' }}
             </button>
           </div>
         </div>
@@ -185,6 +258,15 @@ onMounted(() => {
           </p>
           <p class="item-meta">
             当前语气：{{ publishedConfig.profile.tone || '未设置' }}
+          </p>
+          <p class="item-meta">
+            当前路由档案：{{ publishedConfig.profile.gatewayRouteProfileId || '未设置' }}
+          </p>
+          <p class="item-meta">
+            当前语音表达档案：{{ publishedConfig.profile.voiceExpressionProfileId || '未设置' }}
+          </p>
+          <p class="item-meta">
+            当前治理模板：{{ publishedConfig.profile.governanceProfileId || '未设置' }}
           </p>
           <p class="muted-text">
             最近发布时间：{{ new Date(publishedConfig.updatedAt).toLocaleString('zh-CN') }}

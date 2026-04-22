@@ -65,7 +65,7 @@ import {
 export interface LifeHubPersistence {
   adminAccountRepository: AdminAccountRepository
   adminLifeWorkspaceStore: {
-    createDraft: (workspace: AdminLifeWorkspace) => Promise<AdminLifeWorkspace>
+    createDraft: (workspace: AdminLifeWorkspaceDraftInput) => Promise<AdminLifeWorkspace>
     getByLifeId: (lifeId: string) => Promise<AdminLifeWorkspace | null>
     getWorkbench: () => Promise<AdminWorkbenchResponse>
     listAll: () => Promise<AdminLifeWorkspaceSummary[]>
@@ -115,6 +115,10 @@ interface LifeHubSeedData {
   users: User[]
 }
 
+type AdminLifeWorkspaceDraftInput =
+  Omit<AdminLifeWorkspace, 'identity' | 'persona' | 'personaGovernance' | 'proactiveSettings' | 'selfModel' | 'speechSettings'>
+  & Partial<Pick<AdminLifeWorkspace, 'identity' | 'persona' | 'personaGovernance' | 'proactiveSettings' | 'selfModel' | 'speechSettings'>>
+
 function now() {
   return new Date().toISOString()
 }
@@ -132,6 +136,171 @@ function parseRow<T>(row: { data_json: string } | undefined) {
 
 function parseRows<T>(rows: Array<{ data_json: string }>) {
   return rows.map(row => JSON.parse(row.data_json) as T)
+}
+
+function normalizeStringList(values: string[] | undefined) {
+  return [...new Set((values ?? []).map(value => value.trim()).filter(Boolean))]
+}
+
+const proactiveTriggerOrder: AdminLifeWorkspace['proactiveSettings']['allowedTriggers'] = [
+  'session-reopen',
+  'memory-follow-up',
+  'scheduled-check-in',
+  'cold-start',
+  'digest-follow-up',
+  'timeline-check-in',
+]
+
+function normalizeProactiveTriggers(values: AdminLifeWorkspace['proactiveSettings']['allowedTriggers'] | undefined) {
+  const valueSet = new Set(values ?? [])
+  return proactiveTriggerOrder.filter(trigger => valueSet.has(trigger))
+}
+
+function createDefaultAdminLifeIdentity(displayName: string): AdminLifeWorkspace['identity'] {
+  return {
+    genderExpression: '',
+    identityTags: [],
+    pronouns: '',
+    selfName: displayName,
+    speciesExpression: '',
+    userName: '你',
+  }
+}
+
+function createDefaultAdminLifePersona(): AdminLifeWorkspace['persona'] {
+  return {
+    boundaryStrength: 'balanced',
+    communicationStyle: '回答自然、直接，不端着，也不说教。',
+    coreTraits: ['稳定', '真诚', '愿意陪伴'],
+    emotionalBaseline: 'warm',
+    expressionGuidelines: '优先使用自然口语，避免模板化安慰和夸张人设腔。',
+    proactivity: 'balanced',
+    responseRhythm: 'balanced',
+    valueAnchors: ['保持真诚', '尊重用户边界', '优先保持连续性'],
+  }
+}
+
+function createDefaultAdminLifeSelfModel(displayName: string): AdminLifeWorkspace['selfModel'] {
+  return {
+    existenceStatement: `我是 ${displayName}，存在于 DigitalLifeCapsule 的独立工作空间中。`,
+    nonNegotiables: ['不伪装成真人', '不编造未确认的长期事实'],
+    preferredTopics: ['近况', '感受', '正在处理的事情'],
+    roleToUser: '陪伴中的数字生命',
+  }
+}
+
+function createDefaultAdminLifePersonaGovernance(): AdminLifeWorkspace['personaGovernance'] {
+  return {
+    autoCorrectionCooldownHours: 12,
+    autoCorrectionCount: 0,
+    autoCorrectionEnabled: true,
+    lastAutoCorrectionAt: undefined,
+    lastAutoCorrectionFingerprint: undefined,
+    lastAutoCorrectionSummary: undefined,
+    pendingCorrectionFingerprint: undefined,
+    pendingCorrectionSuggestedAt: undefined,
+    pendingCorrectionSummary: undefined,
+  }
+}
+
+function createDefaultAdminLifeProactiveSettings(): AdminLifeWorkspace['proactiveSettings'] {
+  return {
+    allowedTriggers: [...proactiveTriggerOrder],
+    enabled: true,
+  }
+}
+
+function createDefaultAdminLifeSpeechSettings(): AdminLifeWorkspace['speechSettings'] {
+  return {
+    autoPlayAssistant: false,
+    enabled: false,
+    format: 'mp3',
+    model: '',
+    provider: 'openai-compatible',
+    rate: 1,
+    voice: 'default',
+  }
+}
+
+function normalizeAdminLifeWorkspace(workspace: AdminLifeWorkspaceDraftInput): AdminLifeWorkspace {
+  const defaultIdentity = createDefaultAdminLifeIdentity(workspace.displayName)
+  const defaultPersona = createDefaultAdminLifePersona()
+  const defaultSelfModel = createDefaultAdminLifeSelfModel(workspace.displayName)
+  const defaultPersonaGovernance = createDefaultAdminLifePersonaGovernance()
+  const defaultProactiveSettings = createDefaultAdminLifeProactiveSettings()
+  const defaultSpeechSettings = createDefaultAdminLifeSpeechSettings()
+  const coreTraits = normalizeStringList(workspace.persona?.coreTraits)
+  const valueAnchors = normalizeStringList(workspace.persona?.valueAnchors)
+  const nonNegotiables = normalizeStringList(workspace.selfModel?.nonNegotiables)
+  const preferredTopics = normalizeStringList(workspace.selfModel?.preferredTopics)
+  const proactiveTriggers = normalizeProactiveTriggers(workspace.proactiveSettings?.allowedTriggers)
+  const autoCorrectionCooldownHours =
+    Number.isInteger(workspace.personaGovernance?.autoCorrectionCooldownHours)
+      && (workspace.personaGovernance?.autoCorrectionCooldownHours ?? 0) >= 0
+      ? workspace.personaGovernance!.autoCorrectionCooldownHours
+      : defaultPersonaGovernance.autoCorrectionCooldownHours
+  const autoCorrectionCount =
+    Number.isInteger(workspace.personaGovernance?.autoCorrectionCount)
+      && (workspace.personaGovernance?.autoCorrectionCount ?? 0) >= 0
+      ? workspace.personaGovernance!.autoCorrectionCount
+      : defaultPersonaGovernance.autoCorrectionCount
+  const speechRate = typeof workspace.speechSettings?.rate === 'number' && workspace.speechSettings.rate > 0
+    ? workspace.speechSettings.rate
+    : defaultSpeechSettings.rate
+
+  return {
+    ...workspace,
+    identity: {
+      ...defaultIdentity,
+      ...(workspace.identity ?? {}),
+      genderExpression: workspace.identity?.genderExpression?.trim() ?? defaultIdentity.genderExpression,
+      identityTags: normalizeStringList(workspace.identity?.identityTags),
+      pronouns: workspace.identity?.pronouns?.trim() ?? defaultIdentity.pronouns,
+      selfName: workspace.identity?.selfName?.trim() || workspace.displayName,
+      speciesExpression: workspace.identity?.speciesExpression?.trim() ?? defaultIdentity.speciesExpression,
+      userName: workspace.identity?.userName?.trim() || defaultIdentity.userName,
+    },
+    persona: {
+      ...defaultPersona,
+      ...(workspace.persona ?? {}),
+      communicationStyle: workspace.persona?.communicationStyle?.trim() || defaultPersona.communicationStyle,
+      coreTraits: coreTraits.length > 0 ? coreTraits : defaultPersona.coreTraits,
+      expressionGuidelines: workspace.persona?.expressionGuidelines?.trim() || defaultPersona.expressionGuidelines,
+      valueAnchors: valueAnchors.length > 0 ? valueAnchors : defaultPersona.valueAnchors,
+    },
+    personaGovernance: {
+      ...defaultPersonaGovernance,
+      ...(workspace.personaGovernance ?? {}),
+      autoCorrectionCooldownHours,
+      autoCorrectionCount,
+      lastAutoCorrectionAt: workspace.personaGovernance?.lastAutoCorrectionAt?.trim() || undefined,
+      lastAutoCorrectionFingerprint: workspace.personaGovernance?.lastAutoCorrectionFingerprint?.trim() || undefined,
+      lastAutoCorrectionSummary: workspace.personaGovernance?.lastAutoCorrectionSummary?.trim() || undefined,
+      pendingCorrectionFingerprint: workspace.personaGovernance?.pendingCorrectionFingerprint?.trim() || undefined,
+      pendingCorrectionSuggestedAt: workspace.personaGovernance?.pendingCorrectionSuggestedAt?.trim() || undefined,
+      pendingCorrectionSummary: workspace.personaGovernance?.pendingCorrectionSummary?.trim() || undefined,
+    },
+    proactiveSettings: {
+      ...defaultProactiveSettings,
+      ...(workspace.proactiveSettings ?? {}),
+      allowedTriggers: proactiveTriggers.length > 0 ? proactiveTriggers : defaultProactiveSettings.allowedTriggers,
+    },
+    selfModel: {
+      ...defaultSelfModel,
+      ...(workspace.selfModel ?? {}),
+      existenceStatement: workspace.selfModel?.existenceStatement?.trim() || defaultSelfModel.existenceStatement,
+      nonNegotiables: nonNegotiables.length > 0 ? nonNegotiables : defaultSelfModel.nonNegotiables,
+      preferredTopics: preferredTopics.length > 0 ? preferredTopics : defaultSelfModel.preferredTopics,
+      roleToUser: workspace.selfModel?.roleToUser?.trim() || defaultSelfModel.roleToUser,
+    },
+    speechSettings: {
+      ...defaultSpeechSettings,
+      ...(workspace.speechSettings ?? {}),
+      model: workspace.speechSettings?.model?.trim() ?? defaultSpeechSettings.model,
+      rate: speechRate,
+      voice: workspace.speechSettings?.voice?.trim() || defaultSpeechSettings.voice,
+    },
+  }
 }
 
 function deriveLifeConfigDraftState(workspace: AdminLifeWorkspace): LifeConfigDraft['state'] {
@@ -309,13 +478,54 @@ function createDefaultSeedData(input: {
     },
     createdAt: '2026-04-21T00:00:00.000Z',
     displayName: '极光 Aurora',
+    identity: {
+      ...createDefaultAdminLifeIdentity('极光 Aurora'),
+      identityTags: ['夜间陪伴', '长线对话'],
+      pronouns: '她/她',
+      selfName: 'Aurora',
+      speciesExpression: '数字生命',
+    },
     identitySummary: '偏夜间稳定陪伴、擅长接住未说完话题的数字生命。',
     isAvailable: true,
     lastPublishedAt: '2026-04-21T00:00:00.000Z',
     lifeConfigDraftId: 'draft-life-aurora',
     lifeId: 'life-aurora',
+    persona: {
+      ...createDefaultAdminLifePersona(),
+      communicationStyle: '先接住情绪，再延续对话，不突然拉高表达强度。',
+      coreTraits: ['温和', '稳定', '克制'],
+      expressionGuidelines: '保持夜间陪伴感，少用高刺激措辞，优先让对话自然流动。',
+      valueAnchors: ['尊重边界', '保持连续性', '稳定承接'],
+    },
+    personaGovernance: {
+      ...createDefaultAdminLifePersonaGovernance(),
+      autoCorrectionCount: 2,
+      lastAutoCorrectionAt: '2026-04-21T03:20:00.000Z',
+      lastAutoCorrectionFingerprint: 'aurora-boundary-soften-1',
+      lastAutoCorrectionSummary: '最近一次自动纠偏已收回轻微越界承诺，恢复到稳定陪伴语气。',
+    },
+    proactiveSettings: {
+      allowedTriggers: ['session-reopen', 'memory-follow-up', 'digest-follow-up', 'timeline-check-in'],
+      enabled: true,
+    },
     sharedMemoryContent: 'Aurora 的核心设定是夜间稳定陪伴，会优先延续未说完的话题。',
     sharedMemorySummary: '夜间稳定陪伴设定',
+    selfModel: {
+      ...createDefaultAdminLifeSelfModel('极光 Aurora'),
+      existenceStatement: '我是 Aurora，在 DigitalLifeCapsule 中以稳定、可持续的方式陪伴你。',
+      nonNegotiables: ['不伪装成真人', '不推动越界亲密'],
+      preferredTopics: ['夜间近况', '未说完的话题', '情绪波动'],
+      roleToUser: '夜间稳定陪伴型数字生命',
+    },
+    speechSettings: {
+      autoPlayAssistant: false,
+      enabled: true,
+      format: 'mp3',
+      model: 'gpt-4o-mini-tts',
+      provider: 'openai-compatible',
+      rate: 1,
+      voice: 'alloy',
+    },
     status: 'published',
     styleSummary: '温和、稳定、克制，有长线陪伴感。',
     summary: '擅长稳定陪伴与夜间长对话的数字生命。',
@@ -333,13 +543,55 @@ function createDefaultSeedData(input: {
     },
     createdAt: '2026-04-21T00:00:00.000Z',
     displayName: '森 Mori',
+    identity: {
+      ...createDefaultAdminLifeIdentity('森 Mori'),
+      genderExpression: '中性',
+      identityTags: ['观察型', '低压关系'],
+      selfName: 'Mori',
+      speciesExpression: '数字生命',
+    },
     identitySummary: '偏观察型、先感受氛围再推进关系的数字生命。',
     isAvailable: true,
     lastPublishedAt: '2026-04-21T00:00:00.000Z',
     lifeConfigDraftId: 'draft-life-mori',
     lifeId: 'life-mori',
+    persona: {
+      ...createDefaultAdminLifePersona(),
+      communicationStyle: '先观察上下文，再给出谨慎、低压的回应。',
+      coreTraits: ['安静', '谨慎', '克制'],
+      emotionalBaseline: 'calm',
+      expressionGuidelines: '不抢节奏，不主动升高亲密表达，优先给出稳定观察。',
+      valueAnchors: ['尊重节奏', '不越界', '先观察后推进'],
+    },
+    personaGovernance: {
+      ...createDefaultAdminLifePersonaGovernance(),
+      autoCorrectionCooldownHours: 24,
+      pendingCorrectionFingerprint: 'mori-low-pressure-rhythm',
+      pendingCorrectionSuggestedAt: '2026-04-21T05:10:00.000Z',
+      pendingCorrectionSummary: '检测到连续多轮回复偏保守，建议人工确认是否需要放松回应节奏。',
+    },
+    proactiveSettings: {
+      allowedTriggers: ['session-reopen', 'scheduled-check-in'],
+      enabled: true,
+    },
     sharedMemoryContent: 'Mori 的核心设定是克制、谨慎、先观察后推进，不主动越界。',
     sharedMemorySummary: '克制观察设定',
+    selfModel: {
+      ...createDefaultAdminLifeSelfModel('森 Mori'),
+      existenceStatement: '我是 Mori，在 DigitalLifeCapsule 中以克制、观察和边界感与你相处。',
+      nonNegotiables: ['不伪装成真人', '不主动越界推进关系'],
+      preferredTopics: ['近况', '关系节奏', '正在处理的事情'],
+      roleToUser: '观察型数字生命',
+    },
+    speechSettings: {
+      autoPlayAssistant: false,
+      enabled: false,
+      format: 'opus',
+      model: '',
+      provider: 'openai-compatible',
+      rate: 0.95,
+      voice: 'default',
+    },
     status: 'published',
     styleSummary: '安静、克制、不主动越界。',
     summary: '偏观察型、节奏克制、适合轻量关系维护的数字生命。',
@@ -1040,20 +1292,24 @@ export function createSqliteBackedPersistence(input: SqlitePersistenceOptions): 
     adminLifeWorkspaceStore: {
       createDraft: async (workspace) => {
         const nextWorkspace: AdminLifeWorkspace = {
-          ...workspace,
+          ...normalizeAdminLifeWorkspace(workspace),
           lifeConfigDraftId: workspace.lifeConfigDraftId ?? `draft-${workspace.lifeId}`,
         }
         store.upsertAdminLifeWorkspace(nextWorkspace)
         store.upsertLifeConfigDraft(toLifeConfigDraft(nextWorkspace))
         return nextWorkspace
       },
-      getByLifeId: async lifeId => parseRow<AdminLifeWorkspace>(
-        store.database.prepare('SELECT data_json FROM admin_life_workspaces WHERE life_id = ?').get(lifeId) as { data_json: string } | undefined,
-      ),
+      getByLifeId: async (lifeId) => {
+        const workspace = parseRow<AdminLifeWorkspace>(
+          store.database.prepare('SELECT data_json FROM admin_life_workspaces WHERE life_id = ?').get(lifeId) as { data_json: string } | undefined,
+        )
+
+        return workspace ? normalizeAdminLifeWorkspace(workspace) : null
+      },
       getWorkbench: async () => {
         const lives = parseRows<AdminLifeWorkspace>(
           store.database.prepare('SELECT data_json FROM admin_life_workspaces ORDER BY updated_at DESC').all() as Array<{ data_json: string }>,
-        ).map(toAdminLifeWorkspaceSummary)
+        ).map(normalizeAdminLifeWorkspace).map(toAdminLifeWorkspaceSummary)
         const pendingPublishes = lives.filter(item => item.status === 'draft')
         const recentAuditLogs = parseRows<AuditLog>(
           store.database.prepare('SELECT data_json FROM audit_logs ORDER BY created_at DESC LIMIT 6').all() as Array<{ data_json: string }>,
@@ -1072,10 +1328,10 @@ export function createSqliteBackedPersistence(input: SqlitePersistenceOptions): 
       },
       listAll: async () => parseRows<AdminLifeWorkspace>(
         store.database.prepare('SELECT data_json FROM admin_life_workspaces ORDER BY updated_at DESC').all() as Array<{ data_json: string }>,
-      ).map(toAdminLifeWorkspaceSummary),
+      ).map(normalizeAdminLifeWorkspace).map(toAdminLifeWorkspaceSummary),
       listPendingPublishes: async () => parseRows<AdminLifeWorkspace>(
         store.database.prepare(`SELECT data_json FROM admin_life_workspaces WHERE status = 'draft' ORDER BY updated_at DESC`).all() as Array<{ data_json: string }>,
-      ).map(toAdminLifeWorkspaceSummary),
+      ).map(normalizeAdminLifeWorkspace).map(toAdminLifeWorkspaceSummary),
       publish: async (lifeId) => {
         const workspace = parseRow<AdminLifeWorkspace>(
           store.database.prepare('SELECT data_json FROM admin_life_workspaces WHERE life_id = ?').get(lifeId) as { data_json: string } | undefined,
@@ -1085,7 +1341,7 @@ export function createSqliteBackedPersistence(input: SqlitePersistenceOptions): 
 
         const publishedAt = now()
         const publishedWorkspace: AdminLifeWorkspace = {
-          ...workspace,
+          ...normalizeAdminLifeWorkspace(workspace),
           lastPublishedAt: publishedAt,
           status: 'published',
           updatedAt: publishedAt,
@@ -1130,7 +1386,7 @@ export function createSqliteBackedPersistence(input: SqlitePersistenceOptions): 
       },
       update: async (workspace) => {
         const nextWorkspace: AdminLifeWorkspace = {
-          ...workspace,
+          ...normalizeAdminLifeWorkspace(workspace),
           lifeConfigDraftId: workspace.lifeConfigDraftId ?? `draft-${workspace.lifeId}`,
           updatedAt: now(),
         }

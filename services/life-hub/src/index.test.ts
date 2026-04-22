@@ -148,15 +148,75 @@ describe('life-hub modules', () => {
     const created = await modules.admin.createLifeWorkspace({
       context,
       life: {
+        configDraft: {
+          gatewayRouteProfileId: null,
+          governanceProfileId: null,
+          model: 'gpt-5.4',
+          tone: '稳定承接',
+          voice: 'Aurora',
+          voiceExpressionProfileId: null,
+        },
         displayName: '正式生命',
+        identity: {
+          genderExpression: '',
+          identityTags: ['正式发布测试'],
+          pronouns: 'ta/ta',
+          selfName: 'Formal',
+          speciesExpression: '数字生命',
+          userName: '你',
+        },
         identitySummary: '用于验证正式后台发布闭环的生命对象。',
         lifeId: 'life-formal',
+        persona: {
+          boundaryStrength: 'balanced',
+          communicationStyle: '优先承接当前上下文，再自然往前推进。',
+          coreTraits: ['稳定', '真诚', '低压陪伴'],
+          emotionalBaseline: 'warm',
+          expressionGuidelines: '不做夸张承诺，保持可持续陪伴感。',
+          proactivity: 'balanced',
+          responseRhythm: 'balanced',
+          valueAnchors: ['保持连续性', '尊重边界'],
+        },
+        personaGovernance: {
+          autoCorrectionCooldownHours: 10,
+          autoCorrectionCount: 0,
+          autoCorrectionEnabled: true,
+          lastAutoCorrectionAt: undefined,
+          lastAutoCorrectionFingerprint: undefined,
+          lastAutoCorrectionSummary: undefined,
+          pendingCorrectionFingerprint: undefined,
+          pendingCorrectionSuggestedAt: undefined,
+          pendingCorrectionSummary: undefined,
+        },
+        proactiveSettings: {
+          allowedTriggers: ['session-reopen', 'scheduled-check-in'],
+          enabled: true,
+        },
+        selfModel: {
+          existenceStatement: '我是 Formal，在这里稳定陪伴你。',
+          nonNegotiables: ['不伪装成真人'],
+          preferredTopics: ['近况', '感受'],
+          roleToUser: '正式发布测试生命',
+        },
+        speechSettings: {
+          autoPlayAssistant: false,
+          enabled: true,
+          format: 'mp3',
+          model: 'gpt-4o-mini-tts',
+          provider: 'openai-compatible',
+          rate: 1,
+          voice: 'alloy',
+        },
         styleSummary: '稳定、温和、持续承接',
         summary: '正式后台链路验证生命',
       },
       reason: '创建正式后台测试生命',
     })
     expect(created.workspace.status).toBe('draft')
+    expect(created.workspace.identity.selfName).toBe('Formal')
+    expect(created.workspace.personaGovernance.autoCorrectionCooldownHours).toBe(10)
+    expect(created.workspace.proactiveSettings.allowedTriggers).toEqual(['session-reopen', 'scheduled-check-in'])
+    expect(created.workspace.speechSettings.voice).toBe('alloy')
 
     const updated = await modules.admin.updateLifeWorkspace({
       context,

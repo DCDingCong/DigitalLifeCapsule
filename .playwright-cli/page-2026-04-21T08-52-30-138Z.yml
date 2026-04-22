@@ -1,0 +1,140 @@
+- main [ref=e19]:
+  - complementary [ref=e20]:
+    - generic [ref=e23]:
+      - paragraph [ref=e24]: Life Studio
+      - paragraph [ref=e25]: 数字生命正式后台
+    - navigation [ref=e26]:
+      - generic [ref=e27]:
+        - generic [ref=e28]: 后台模块
+        - generic [ref=e29]:
+          - button "控制台" [ref=e30] [cursor=pointer]:
+            - generic [ref=e31]: 控制台
+          - button "生命管理" [ref=e32] [cursor=pointer]:
+            - generic [ref=e33]: 生命管理
+          - button "配置中台" [ref=e34] [cursor=pointer]:
+            - generic [ref=e35]: 配置中台
+          - button "共享记忆" [ref=e36] [cursor=pointer]:
+            - generic [ref=e37]: 共享记忆
+          - button "用户关系" [ref=e38] [cursor=pointer]:
+            - generic [ref=e39]: 用户关系
+          - button "会话与主动消息" [ref=e40] [cursor=pointer]:
+            - generic [ref=e41]: 会话与主动消息
+          - button "发布中心" [ref=e42] [cursor=pointer]:
+            - generic [ref=e43]: 发布中心
+          - button "审计中心" [ref=e44] [cursor=pointer]:
+            - generic [ref=e45]: 审计中心
+    - generic [ref=e46]:
+      - generic [ref=e47]: A
+      - generic [ref=e48]:
+        - paragraph [ref=e49]: 后台管理员
+        - paragraph [ref=e50]: 后台管理员
+  - generic [ref=e51]:
+    - generic [ref=e52]:
+      - paragraph [ref=e53]: Life Studio / 控制台
+      - generic [ref=e54]:
+        - generic [ref=e55]: admin / 后台管理员
+        - button "退出后台" [ref=e56] [cursor=pointer]
+    - generic [ref=e57]:
+      - generic [ref=e59]:
+        - paragraph [ref=e60]: 正式后台工作流
+        - heading "控制台" [level=1] [ref=e61]
+        - paragraph [ref=e62]: 从这里总览后台当前状态，继续进入生命管理、配置中台、真实预览和发布回滚。
+      - generic [ref=e63]:
+        - generic [ref=e64]:
+          - heading "正式后台已经进入发布闭环阶段" [level=2] [ref=e65]
+          - paragraph [ref=e66]: 现在我们可以直接在后台完成生命对象维护、平台级配置发布、真实预览、整包发布和回滚。
+        - generic [ref=e67]:
+          - button "进入配置中台" [ref=e68] [cursor=pointer]
+          - button "创建虚拟生命" [ref=e69] [cursor=pointer]
+      - generic [ref=e70]:
+        - generic [ref=e71]:
+          - generic [ref=e72]:
+            - generic [ref=e74]:
+              - heading "核心指标" [level=2] [ref=e75]
+              - paragraph [ref=e76]: 先看生命草稿、已发布和在线状态，再决定下一步操作。
+            - generic [ref=e77]:
+              - article [ref=e78]:
+                - paragraph [ref=e79]: 生命总数
+                - paragraph [ref=e80]: "3"
+              - article [ref=e81]:
+                - paragraph [ref=e82]: 草稿生命
+                - paragraph [ref=e83]: "0"
+              - article [ref=e84]:
+                - paragraph [ref=e85]: 已发布生命
+                - paragraph [ref=e86]: "3"
+              - article [ref=e87]:
+                - paragraph [ref=e88]: 当前在线
+                - paragraph [ref=e89]: "3"
+          - generic [ref=e90]:
+            - generic [ref=e92]:
+              - heading "待发布生命" [level=2] [ref=e93]
+              - paragraph [ref=e94]: 这些生命仍处于草稿态，建议先进入预览或待发布包生成流程。
+            - generic [ref=e95]: 当前没有待发布的生命草稿。
+        - generic [ref=e96]:
+          - generic [ref=e97]:
+            - generic [ref=e99]:
+              - heading "最近编辑的生命" [level=2] [ref=e100]
+              - paragraph [ref=e101]: 优先继续最近改动过的生命对象。
+            - list [ref=e102]:
+              - listitem [ref=e103]:
+                - generic [ref=e104]:
+                  - paragraph [ref=e105]: 望
+                  - paragraph [ref=e106]: 已发布 / 在线
+                - button "继续处理" [ref=e107] [cursor=pointer]
+              - listitem [ref=e108]:
+                - generic [ref=e109]:
+                  - paragraph [ref=e110]: 极光 Aurora
+                  - paragraph [ref=e111]: 已发布 / 在线
+                - button "继续处理" [ref=e112] [cursor=pointer]
+              - listitem [ref=e113]:
+                - generic [ref=e114]:
+                  - paragraph [ref=e115]: 森语 Mori
+                  - paragraph [ref=e116]: 已发布 / 在线
+                - button "继续处理" [ref=e117] [cursor=pointer]
+          - generic [ref=e118]:
+            - generic [ref=e120]:
+              - heading "最新审计留痕" [level=2] [ref=e121]
+              - paragraph [ref=e122]: 发布、预览、敏感读取和回滚都会在这里留下记录。
+            - list [ref=e123]:
+              - listitem [ref=e124]:
+                - generic [ref=e126]:
+                  - generic [ref=e127]:
+                    - paragraph [ref=e128]: 登录后台
+                    - generic [ref=e129]: 后台账号
+                  - paragraph [ref=e130]: admin-default / 2026/4/21 16:52:28
+                  - paragraph [ref=e131]: 后台管理员登录
+              - listitem [ref=e132]:
+                - generic [ref=e134]:
+                  - generic [ref=e135]:
+                    - paragraph [ref=e136]: 更新
+                    - generic [ref=e137]: 生命工作区
+                  - paragraph [ref=e138]: admin-default / 2026/4/21 16:07:03
+                  - paragraph [ref=e139]: 将生命切换为在线状态
+              - listitem [ref=e140]:
+                - generic [ref=e142]:
+                  - generic [ref=e143]:
+                    - paragraph [ref=e144]: 更新
+                    - generic [ref=e145]: 生命工作区
+                  - paragraph [ref=e146]: admin-default / 2026/4/21 16:06:52
+                  - paragraph [ref=e147]: 将生命切换为下线状态
+              - listitem [ref=e148]:
+                - generic [ref=e150]:
+                  - generic [ref=e151]:
+                    - paragraph [ref=e152]: 更新
+                    - generic [ref=e153]: 生命工作区
+                  - paragraph [ref=e154]: admin-default / 2026/4/21 16:06:46
+                  - paragraph [ref=e155]: 将生命切换为在线状态
+              - listitem [ref=e156]:
+                - generic [ref=e158]:
+                  - generic [ref=e159]:
+                    - paragraph [ref=e160]: 敏感读取
+                    - generic [ref=e161]: 用户关系
+                  - paragraph [ref=e162]: admin-default / 2026/4/21 15:50:37
+                  - paragraph [ref=e163]: 从用户关系页复核私有关系与记忆状态
+              - listitem [ref=e164]:
+                - generic [ref=e166]:
+                  - generic [ref=e167]:
+                    - paragraph [ref=e168]: 归档
+                    - generic [ref=e169]: Provider 密钥档案
+                  - paragraph [ref=e170]: admin-default / 2026/4/21 15:50:21
+                  - paragraph [ref=e171]: 归档 Provider 与密钥档案

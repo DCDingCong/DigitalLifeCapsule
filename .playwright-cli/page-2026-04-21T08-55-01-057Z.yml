@@ -1,0 +1,98 @@
+- main [ref=e156]:
+  - complementary [ref=e157]:
+    - generic [ref=e160]:
+      - paragraph [ref=e161]: Life Studio
+      - paragraph [ref=e162]: 数字生命正式后台
+    - navigation [ref=e163]:
+      - generic [ref=e164]:
+        - generic [ref=e165]: 后台模块
+        - generic [ref=e166]:
+          - button "控制台" [ref=e167] [cursor=pointer]:
+            - generic [ref=e168]: 控制台
+          - button "生命管理" [ref=e169] [cursor=pointer]:
+            - generic [ref=e170]: 生命管理
+          - button "配置中台" [ref=e171] [cursor=pointer]:
+            - generic [ref=e172]: 配置中台
+          - button "共享记忆" [ref=e173] [cursor=pointer]:
+            - generic [ref=e174]: 共享记忆
+          - button "用户关系" [ref=e175] [cursor=pointer]:
+            - generic [ref=e176]: 用户关系
+          - button "会话与主动消息" [ref=e177] [cursor=pointer]:
+            - generic [ref=e178]: 会话与主动消息
+          - button "发布中心" [ref=e179] [cursor=pointer]:
+            - generic [ref=e180]: 发布中心
+          - button "审计中心" [ref=e181] [cursor=pointer]:
+            - generic [ref=e182]: 审计中心
+    - generic [ref=e183]:
+      - generic [ref=e184]: A
+      - generic [ref=e185]:
+        - paragraph [ref=e186]: 后台管理员
+        - paragraph [ref=e187]: 后台管理员
+  - generic [ref=e188]:
+    - generic [ref=e189]:
+      - paragraph [ref=e190]: Life Studio / 生命管理
+      - generic [ref=e191]:
+        - generic [ref=e192]: admin / 后台管理员
+        - button "退出后台" [ref=e193] [cursor=pointer]
+    - generic [ref=e194]:
+      - generic [ref=e196]:
+        - paragraph [ref=e197]: 正式后台工作流
+        - heading "生命管理" [level=1] [ref=e198]
+        - paragraph [ref=e199]: 这里是生命管理的正式入口，先选生命，再进入详情、预览、发布记录或上下线工作台。
+      - generic [ref=e200]:
+        - generic [ref=e201]:
+          - generic [ref=e202]:
+            - heading "生命列表" [level=2] [ref=e203]
+            - paragraph [ref=e204]: 统一查看生命对象、当前状态、上线状态和最近更新时间。
+          - button "创建生命" [ref=e205] [cursor=pointer]
+        - table [ref=e207]:
+          - rowgroup [ref=e208]:
+            - row "生命 发布状态 在线状态 最近更新时间 操作" [ref=e209]:
+              - columnheader "生命" [ref=e210]
+              - columnheader "发布状态" [ref=e211]
+              - columnheader "在线状态" [ref=e212]
+              - columnheader "最近更新时间" [ref=e213]
+              - columnheader "操作" [ref=e214]
+          - rowgroup [ref=e215]:
+            - row "望 很酷的人 已发布 在线 2026/4/21 16:07:03 详情 预览 发布记录 上下线" [ref=e216]:
+              - cell "望 很酷的人" [ref=e217]:
+                - generic [ref=e218]:
+                  - paragraph [ref=e219]: 望
+                  - paragraph [ref=e220]: 很酷的人
+              - cell "已发布" [ref=e221]
+              - cell "在线" [ref=e222]
+              - cell "2026/4/21 16:07:03" [ref=e223]
+              - cell "详情 预览 发布记录 上下线" [ref=e224]:
+                - generic [ref=e225]:
+                  - button "详情" [ref=e226] [cursor=pointer]
+                  - button "预览" [ref=e227] [cursor=pointer]
+                  - button "发布记录" [ref=e228] [cursor=pointer]
+                  - button "上下线" [ref=e229] [cursor=pointer]
+            - row "极光 Aurora 擅长稳定陪伴与夜间长对话的数字生命。 已发布 在线 2026/4/21 08:00:00 详情 预览 发布记录 上下线" [ref=e230]:
+              - cell "极光 Aurora 擅长稳定陪伴与夜间长对话的数字生命。" [ref=e231]:
+                - generic [ref=e232]:
+                  - paragraph [ref=e233]: 极光 Aurora
+                  - paragraph [ref=e234]: 擅长稳定陪伴与夜间长对话的数字生命。
+              - cell "已发布" [ref=e235]
+              - cell "在线" [ref=e236]
+              - cell "2026/4/21 08:00:00" [ref=e237]
+              - cell "详情 预览 发布记录 上下线" [ref=e238]:
+                - generic [ref=e239]:
+                  - button "详情" [ref=e240] [cursor=pointer]
+                  - button "预览" [ref=e241] [cursor=pointer]
+                  - button "发布记录" [ref=e242] [cursor=pointer]
+                  - button "上下线" [ref=e243] [cursor=pointer]
+            - row "森语 Mori 偏观察型、节奏克制、适合轻量关系维护的数字生命。 已发布 在线 2026/4/21 08:00:00 详情 预览 发布记录 上下线" [ref=e244]:
+              - cell "森语 Mori 偏观察型、节奏克制、适合轻量关系维护的数字生命。" [ref=e245]:
+                - generic [ref=e246]:
+                  - paragraph [ref=e247]: 森语 Mori
+                  - paragraph [ref=e248]: 偏观察型、节奏克制、适合轻量关系维护的数字生命。
+              - cell "已发布" [ref=e249]
+              - cell "在线" [ref=e250]
+              - cell "2026/4/21 08:00:00" [ref=e251]
+              - cell "详情 预览 发布记录 上下线" [ref=e252]:
+                - generic [ref=e253]:
+                  - button "详情" [ref=e254] [cursor=pointer]
+                  - button "预览" [ref=e255] [cursor=pointer]
+                  - button "发布记录" [ref=e256] [cursor=pointer]
+                  - button "上下线" [ref=e257] [cursor=pointer]

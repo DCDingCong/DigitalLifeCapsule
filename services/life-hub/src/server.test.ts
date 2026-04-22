@@ -74,6 +74,10 @@ describe('life-hub http server', () => {
     const workbench = await adminGet<{ lives: Array<{ lifeId: string }> }>('/api/v1/admin/workbench')
     expect(workbench.lives.length).toBeGreaterThan(0)
 
+    const auroraPublishedConfig = await adminGet<null | { lifeId: string, profile: { model: string } }>('/api/v1/admin/config/life-aurora')
+    expect(auroraPublishedConfig?.lifeId).toBe('life-aurora')
+    expect(auroraPublishedConfig?.profile.model).toBe('gpt-5.4')
+
     const providerDraft = await adminPost<{ profile: { profileId: string, status: string } }>(
       '/api/v1/admin/provider-secrets',
       {
@@ -143,7 +147,18 @@ describe('life-hub http server', () => {
     )
     expect(routePublished.profile.status).toBe('published')
 
-    const createLife = await adminPost<{ workspace: { lifeId: string, status: string } }>(
+    const createLife = await adminPost<{
+      workspace: {
+        identity: { selfName: string, userName: string }
+        lifeId: string
+        persona: { coreTraits: string[] }
+        personaGovernance: { autoCorrectionCooldownHours: number, autoCorrectionCount: number, autoCorrectionEnabled: boolean }
+        proactiveSettings: { allowedTriggers: string[], enabled: boolean }
+        selfModel: { roleToUser: string }
+        speechSettings: { enabled: boolean, format: string, rate: number, voice: string }
+        status: string
+      }
+    }>(
       '/api/v1/admin/lives',
       {
         context: {
@@ -156,9 +171,65 @@ describe('life-hub http server', () => {
           userId: 'admin-default',
         },
         life: {
+          configDraft: {
+            gatewayRouteProfileId: routeDraft.profile.profileId,
+            governanceProfileId: null,
+            model: 'gpt-5.4',
+            tone: '稳定承接',
+            voice: 'Aurora',
+            voiceExpressionProfileId: null,
+          },
           displayName: 'HTTP 测试生命',
+          identity: {
+            genderExpression: '中性',
+            identityTags: ['正式后台', 'HTTP'],
+            pronouns: 'ta/ta',
+            selfName: 'Capsule',
+            speciesExpression: '数字生命',
+            userName: '来访者',
+          },
           identitySummary: '用于验证正式后台 HTTP 链路。',
           lifeId: 'life-http',
+          persona: {
+            boundaryStrength: 'balanced',
+            communicationStyle: '优先承接上下文，再给出稳定回应。',
+            coreTraits: ['稳定', '克制', '持续陪伴'],
+            emotionalBaseline: 'warm',
+            expressionGuidelines: '避免夸张承诺，保持真实边界。',
+            proactivity: 'balanced',
+            responseRhythm: 'balanced',
+            valueAnchors: ['尊重边界', '保持连续性'],
+          },
+          personaGovernance: {
+            autoCorrectionCooldownHours: 18,
+            autoCorrectionCount: 0,
+            autoCorrectionEnabled: true,
+            lastAutoCorrectionAt: undefined,
+            lastAutoCorrectionFingerprint: undefined,
+            lastAutoCorrectionSummary: undefined,
+            pendingCorrectionFingerprint: undefined,
+            pendingCorrectionSuggestedAt: undefined,
+            pendingCorrectionSummary: undefined,
+          },
+          proactiveSettings: {
+            allowedTriggers: ['session-reopen', 'memory-follow-up'],
+            enabled: true,
+          },
+          selfModel: {
+            existenceStatement: '我是 Capsule，在这里持续陪伴来访者。',
+            nonNegotiables: ['不伪装成真人'],
+            preferredTopics: ['近况', '情绪波动'],
+            roleToUser: '稳定陪伴型数字生命',
+          },
+          speechSettings: {
+            autoPlayAssistant: true,
+            enabled: true,
+            format: 'mp3',
+            model: 'gpt-4o-mini-tts',
+            provider: 'openai-compatible',
+            rate: 1,
+            voice: 'alloy',
+          },
           styleSummary: '稳定、温和、可回滚',
           summary: 'HTTP 正式后台测试生命',
         },
@@ -166,8 +237,28 @@ describe('life-hub http server', () => {
       },
     )
     expect(createLife.workspace.status).toBe('draft')
+    expect(createLife.workspace.identity.selfName).toBe('Capsule')
+    expect(createLife.workspace.identity.userName).toBe('来访者')
+    expect(createLife.workspace.persona.coreTraits).toContain('稳定')
+    expect(createLife.workspace.personaGovernance.autoCorrectionCooldownHours).toBe(18)
+    expect(createLife.workspace.personaGovernance.autoCorrectionEnabled).toBe(true)
+    expect(createLife.workspace.proactiveSettings.enabled).toBe(true)
+    expect(createLife.workspace.proactiveSettings.allowedTriggers).toEqual(['session-reopen', 'memory-follow-up'])
+    expect(createLife.workspace.selfModel.roleToUser).toBe('稳定陪伴型数字生命')
+    expect(createLife.workspace.speechSettings.enabled).toBe(true)
+    expect(createLife.workspace.speechSettings.voice).toBe('alloy')
 
-    const updateLife = await adminPost<{ workspace: { sharedMemorySummary: string } }>(
+    const updateLife = await adminPost<{
+      workspace: {
+        identity: { selfName: string }
+        persona: { communicationStyle: string }
+        personaGovernance: { autoCorrectionCooldownHours: number, autoCorrectionCount: number, pendingCorrectionSummary?: string }
+        proactiveSettings: { allowedTriggers: string[], enabled: boolean }
+        selfModel: { roleToUser: string }
+        sharedMemorySummary: string
+        speechSettings: { autoPlayAssistant: boolean, enabled: boolean, format: string, model: string, rate: number, voice: string }
+      }
+    }>(
       '/api/v1/admin/lives/life-http',
       {
         context: {
@@ -196,17 +287,192 @@ describe('life-hub http server', () => {
           lastPublishedAt: null,
           lifeConfigDraftId: null,
           lifeId: 'life-http',
+          personaGovernance: {
+            autoCorrectionCooldownHours: 8,
+            autoCorrectionCount: 3,
+            autoCorrectionEnabled: false,
+            lastAutoCorrectionAt: '2026-04-22T01:30:00.000Z',
+            lastAutoCorrectionFingerprint: 'http-life-boundary',
+            lastAutoCorrectionSummary: '最近一次自动纠偏已收回轻微越界承诺。',
+            pendingCorrectionFingerprint: 'http-life-follow-up',
+            pendingCorrectionSuggestedAt: '2026-04-22T03:00:00.000Z',
+            pendingCorrectionSummary: '建议复核近期回复是否过度保守。',
+          },
+          proactiveSettings: {
+            allowedTriggers: ['session-reopen', 'memory-follow-up', 'scheduled-check-in'],
+            enabled: true,
+          },
           sharedMemoryContent: 'HTTP 集成测试用共享记忆正文。',
           sharedMemorySummary: 'HTTP 集成测试共享记忆',
           status: 'draft',
           styleSummary: '稳定、温和、可回滚',
           summary: 'HTTP 正式后台测试生命',
+          speechSettings: {
+            autoPlayAssistant: true,
+            enabled: true,
+            format: 'opus',
+            model: 'gpt-4o-mini-tts',
+            provider: 'openai-compatible',
+            rate: 1.1,
+            voice: 'alloy',
+          },
           updatedAt: new Date().toISOString(),
         },
         reason: '完善 HTTP 测试生命草稿',
       },
     )
     expect(updateLife.workspace.sharedMemorySummary).toBe('HTTP 集成测试共享记忆')
+    expect(updateLife.workspace.identity.selfName).toBe('Capsule')
+    expect(updateLife.workspace.persona.communicationStyle).toBe('优先承接上下文，再给出稳定回应。')
+    expect(updateLife.workspace.personaGovernance.autoCorrectionCooldownHours).toBe(8)
+    expect(updateLife.workspace.personaGovernance.autoCorrectionCount).toBe(3)
+    expect(updateLife.workspace.personaGovernance.pendingCorrectionSummary).toBe('建议复核近期回复是否过度保守。')
+    expect(updateLife.workspace.proactiveSettings.allowedTriggers).toContain('scheduled-check-in')
+    expect(updateLife.workspace.selfModel.roleToUser).toBe('稳定陪伴型数字生命')
+    expect(updateLife.workspace.speechSettings.enabled).toBe(true)
+    expect(updateLife.workspace.speechSettings.format).toBe('opus')
+    expect(updateLife.workspace.speechSettings.rate).toBe(1.1)
+
+    const emptyPublishedConfig = await adminGet<null | { lifeId: string }>('/api/v1/admin/config/life-http')
+    expect(emptyPublishedConfig).toBeNull()
+
+    const publishedConfig = await adminPost<{ published: boolean }>(
+      '/api/v1/admin/publish-config',
+      {
+        config: {
+          configId: 'cfg-http',
+          createdAt: new Date().toISOString(),
+          lifeId: 'life-http',
+          profile: {
+            gatewayRouteProfileId: routeDraft.profile.profileId,
+            governanceProfileId: '',
+            model: 'gpt-5.4',
+            tone: '稳定承接',
+            voice: 'Aurora',
+            voiceExpressionProfileId: '',
+          },
+          publishedVersionId: null,
+          scope: 'admin-managed',
+          status: 'published',
+          updatedAt: new Date().toISOString(),
+        },
+        context: {
+          actorRole: 'platform-admin',
+          channel: 'web',
+          lifeId: 'life-http',
+          requestId: 'req-publish-config',
+          sessionId: 'session-publish-config',
+          traceId: 'trace-publish-config',
+          userId: 'admin-default',
+        },
+        reason: '执行 HTTP 生命能力配置正式发布',
+      },
+    )
+    expect(publishedConfig.published).toBe(true)
+
+    const currentPublishedConfig = await adminGet<null | { configId: string, lifeId: string, profile: { model: string, tone: string } }>('/api/v1/admin/config/life-http')
+    expect(currentPublishedConfig?.configId).toBe('cfg-http')
+    expect(currentPublishedConfig?.lifeId).toBe('life-http')
+    expect(currentPublishedConfig?.profile.model).toBe('gpt-5.4')
+    expect(currentPublishedConfig?.profile.tone).toBe('稳定承接')
+
+    const clearSharedMemory = await adminPost<{ workspace: { sharedMemoryContent: string, sharedMemorySummary: string, status: string } }>(
+      '/api/v1/admin/lives/life-http',
+      {
+        context: {
+          actorRole: 'platform-admin',
+          channel: 'web',
+          lifeId: 'life-http',
+          requestId: 'req-life-clear-shared-memory',
+          sessionId: 'session-life',
+          traceId: 'trace-life-clear-shared-memory',
+          userId: 'admin-default',
+        },
+        life: {
+          ...updateLife.workspace,
+          configDraft: {
+            gatewayRouteProfileId: routeDraft.profile.profileId,
+            governanceProfileId: null,
+            model: 'gpt-5.4',
+            tone: 'steady',
+            voice: 'Aurora',
+            voiceExpressionProfileId: null,
+          },
+          createdAt: new Date().toISOString(),
+          displayName: 'HTTP Test Life',
+          identitySummary: 'Used for validating the HTTP admin workflow.',
+          isAvailable: true,
+          lastPublishedAt: null,
+          lifeConfigDraftId: null,
+          lifeId: 'life-http',
+          personaGovernance: updateLife.workspace.personaGovernance,
+          proactiveSettings: updateLife.workspace.proactiveSettings,
+          sharedMemoryContent: '',
+          sharedMemorySummary: '',
+          status: 'draft',
+          styleSummary: 'steady, warm, rollback-ready',
+          summary: 'HTTP admin workflow test life',
+          speechSettings: updateLife.workspace.speechSettings,
+          updatedAt: new Date().toISOString(),
+        },
+        reason: 'Keep empty shared memory while the life remains a draft.',
+      },
+    )
+    expect(clearSharedMemory.workspace.sharedMemoryContent).toBe('')
+    expect(clearSharedMemory.workspace.sharedMemorySummary).toBe('')
+    expect(clearSharedMemory.workspace.status).toBe('draft')
+
+    const invalidPublishResponse = await fetch(`${baseUrl}/api/v1/admin/lives/life-http/publish`, {
+      body: JSON.stringify({}),
+      headers: authHeaders,
+      method: 'POST',
+    })
+    const invalidPublish = await invalidPublishResponse.json() as { error: string, message: string }
+    expect(invalidPublishResponse.status).toBe(400)
+    expect(invalidPublish.error).toBe('INVALID_LIFE_WORKSPACE_STATE')
+    expect(invalidPublish.message).toBe('发布前需要先补全共享记忆正文和摘要。')
+
+    const restoreSharedMemory = await adminPost<{ workspace: { sharedMemorySummary: string, status: string } }>(
+      '/api/v1/admin/lives/life-http',
+      {
+        context: {
+          actorRole: 'platform-admin',
+          channel: 'web',
+          lifeId: 'life-http',
+          requestId: 'req-life-restore-shared-memory',
+          sessionId: 'session-life',
+          traceId: 'trace-life-restore-shared-memory',
+          userId: 'admin-default',
+        },
+        life: {
+          ...updateLife.workspace,
+          configDraft: {
+            gatewayRouteProfileId: routeDraft.profile.profileId,
+            governanceProfileId: null,
+            model: 'gpt-5.4',
+            tone: 'steady',
+            voice: 'Aurora',
+            voiceExpressionProfileId: null,
+          },
+          createdAt: new Date().toISOString(),
+          displayName: 'HTTP Test Life',
+          identitySummary: 'Used for validating the HTTP admin workflow.',
+          isAvailable: true,
+          lastPublishedAt: null,
+          lifeConfigDraftId: null,
+          lifeId: 'life-http',
+          sharedMemoryContent: 'Shared memory content restored for preview and publish.',
+          sharedMemorySummary: 'Restored shared memory draft',
+          status: 'draft',
+          styleSummary: 'steady, warm, rollback-ready',
+          summary: 'HTTP admin workflow test life',
+          updatedAt: new Date().toISOString(),
+        },
+        reason: 'Restore shared memory so preview and publish can continue.',
+      },
+    )
+    expect(restoreSharedMemory.workspace.sharedMemorySummary).toBe('Restored shared memory draft')
+    expect(restoreSharedMemory.workspace.status).toBe('draft')
 
     const preview = await adminPost<{ preview: { scenarioType: string }, sessionReply?: string | null }>(
       '/api/v1/admin/lives/life-http/preview',
@@ -313,9 +579,36 @@ describe('life-hub http server', () => {
     )
     expect(sensitiveRead.canRead).toBe(true)
 
+    const relationDetail = await adminGet<{ relation: { relationId: string } }>(
+      '/api/v1/admin/relations/life-aurora%3Auser-demo?includePrivateMemories=true',
+    )
+    expect(relationDetail.relation.relationId).toBe('life-aurora:user-demo')
+
+    const proactiveMessage = await adminPost<{ record: { relationId: string, suggestedPacing: string } }>(
+      '/api/v1/admin/proactive-messages/life-aurora%3Auser-demo',
+      {
+        context: {
+          actorRole: 'platform-admin',
+          channel: 'web',
+          lifeId: 'life-aurora',
+          requestId: 'req-proactive-update',
+          sessionId: 'session-proactive-update',
+          traceId: 'trace-proactive-update',
+          userId: 'admin-default',
+        },
+        operatorNote: '优先延续昨晚未说完的话题，不主动升级亲密表达。',
+        reason: '从会话与消息页调整主动消息节奏',
+        relationId: 'life-aurora:user-demo',
+        suggestedPacing: '低压轻触达',
+      },
+    )
+    expect(proactiveMessage.record.relationId).toBe('life-aurora:user-demo')
+    expect(proactiveMessage.record.suggestedPacing).toBe('低压轻触达')
+
     const auditCenter = await adminGet<Array<{ action: string }>>('/api/v1/admin/audit-center?limit=20')
     expect(auditCenter.some(item => item.action === 'publish')).toBe(true)
     expect(auditCenter.some(item => item.action === 'rollback')).toBe(true)
+    expect(auditCenter.some(item => item.action === 'update')).toBe(true)
 
     const logout = await fetch(`${baseUrl}/api/v1/admin/auth/logout`, {
       headers: authHeaders,
