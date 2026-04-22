@@ -22,8 +22,11 @@
       </view>
     </view>
 
-    <button class="floating-pill-button login-primary-action" hover-class="press-hover" loading="{{isSubmitting}}" bindtap="authorizeAndEnter">
-      {{isSubmitting ? '登录中…' : '登录'}}
+    <button class="floating-pill-button login-primary-action" hover-class="press-hover" disabled="{{isSubmitting}}" bindtap="authorizeAndEnter">
+      <view class="button-content">
+        <view wx:if="{{isSubmitting}}" class="button-spinner"></view>
+        <text>{{isSubmitting ? '登录中…' : '登录'}}</text>
+      </view>
     </button>
 
     <view wx:if="{{message}}" class="status-message">
