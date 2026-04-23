@@ -3,12 +3,18 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { getStudioLifeLabel } from '@/display'
+import {
+  buildLifeReleaseRecordsPath,
+  buildLifeRollbackRecordsPath,
+  resolveLifeIdFromRouteParam,
+} from '@/life-route'
 import { createStudioContext, studioClient } from '@/runtime'
 import StudioShell from '@/StudioShell.vue'
 
 const route = useRoute()
 const router = useRouter()
-const lifeId = computed(() => route.params.lifeId as string)
+const lifeRef = computed(() => route.params.lifeRef as string)
+const lifeId = computed(() => resolveLifeIdFromRouteParam(lifeRef.value))
 const releaseId = computed(() => route.params.releaseId as string)
 
 const errorMessage = ref('')
@@ -51,7 +57,7 @@ async function executeRollback() {
       reason: form.reason,
       releaseId: releaseId.value,
     })
-    await router.push(`/rollback-records/${lifeId.value}`)
+    await router.push(buildLifeRollbackRecordsPath(lifeId.value))
   }
   catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '生命整包回滚失败。'
@@ -97,7 +103,7 @@ onMounted(() => {
           <button class="primary-button" :disabled="isSubmitting" @click="executeRollback">
             {{ isSubmitting ? '回滚中…' : '执行生命整包回滚' }}
           </button>
-          <button class="ghost-button" @click="router.push(`/release-records/${lifeId}`)">
+          <button class="ghost-button" @click="router.push(buildLifeReleaseRecordsPath(lifeId))">
             返回发布记录
           </button>
         </div>

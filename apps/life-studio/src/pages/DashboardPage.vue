@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { getStudioAuditActionLabel, getStudioLifeLabel, getStudioTargetTypeLabel } from '@/display'
+import { buildLifeDetailPath, buildLifePreviewPath } from '@/life-route'
 import { bootstrapStudioLives, studioClient, studioState } from '@/runtime'
 import StudioShell from '@/StudioShell.vue'
 
@@ -87,7 +88,7 @@ function getAuditTone(action: string) {
     </section>
 
     <section class="panel-card quick-actions-panel">
-      <div>
+      <div class="quick-actions-copy">
         <p class="quick-actions-kicker">Quick Actions</p>
         <h2>高频入口</h2>
       </div>
@@ -98,7 +99,7 @@ function getAuditTone(action: string) {
         <button class="ghost-button quick-action-button" @click="router.push('/config-center')">
           配置中台
         </button>
-        <button class="ghost-button quick-action-button" @click="router.push(`/preview/${pendingLives[0]?.lifeId ?? recentLives[0]?.lifeId ?? ''}`)" :disabled="!(pendingLives[0]?.lifeId ?? recentLives[0]?.lifeId)">
+        <button class="ghost-button quick-action-button" @click="router.push(buildLifePreviewPath(pendingLives[0]?.lifeId ?? recentLives[0]?.lifeId ?? ''))" :disabled="!(pendingLives[0]?.lifeId ?? recentLives[0]?.lifeId)">
           一键预览
         </button>
         <button class="ghost-button quick-action-button" @click="router.push(`/publish-center?lifeId=${pendingLives[0]?.lifeId ?? ''}`)" :disabled="!pendingLives[0]?.lifeId">
@@ -123,13 +124,14 @@ function getAuditTone(action: string) {
           <div v-else-if="recentLives.length === 0" class="empty-state">
             当前还没有可继续处理的生命。
           </div>
-          <div v-else class="dashboard-feed-list">
+          <div v-else class="panel-scroll-body">
+            <div class="dashboard-feed-list">
             <button
               v-for="life in recentLives"
               :key="life.lifeId"
               class="dashboard-feed-item"
               type="button"
-              @click="router.push(`/lives/${life.lifeId}`)"
+              @click="router.push(buildLifeDetailPath(life.lifeId))"
             >
               <div class="dashboard-feed-avatar">
                 {{ life.displayName.slice(0, 1) }}
@@ -145,6 +147,7 @@ function getAuditTone(action: string) {
                 <span class="dashboard-feed-time">{{ new Date(life.updatedAt).toLocaleString('zh-CN') }}</span>
               </div>
             </button>
+            </div>
           </div>
         </section>
 
@@ -162,24 +165,26 @@ function getAuditTone(action: string) {
           <div v-else-if="pendingLives.length === 0" class="empty-state">
             当前没有待发布的生命草稿。
           </div>
-          <div v-else class="dashboard-pending-grid">
-            <article v-for="life in pendingLives" :key="life.lifeId" class="preview-card dashboard-pending-card">
+          <div v-else class="panel-scroll-body">
+            <div class="dashboard-pending-grid">
+              <article v-for="life in pendingLives" :key="life.lifeId" class="preview-card dashboard-pending-card">
               <div>
                 <p class="item-title">{{ getStudioLifeLabel({ displayName: life.displayName, lifeId: life.lifeId }) }}</p>
                 <p class="item-meta">{{ life.summary }}</p>
               </div>
               <div class="action-row">
-                <button class="ghost-button" @click="router.push(`/lives/${life.lifeId}`)">
+                <button class="ghost-button" @click="router.push(buildLifeDetailPath(life.lifeId))">
                   编辑生命
                 </button>
-                <button class="secondary-button" @click="router.push(`/preview/${life.lifeId}`)">
+                <button class="secondary-button" @click="router.push(buildLifePreviewPath(life.lifeId))">
                   进入预览
                 </button>
                 <button class="primary-button" @click="router.push(`/publish-center?lifeId=${life.lifeId}`)">
                   待发布包
                 </button>
               </div>
-            </article>
+              </article>
+            </div>
           </div>
         </section>
       </div>
@@ -195,23 +200,25 @@ function getAuditTone(action: string) {
         <div v-if="isLoading" class="empty-state">
           正在加载审计记录…
         </div>
-        <ol v-else class="timeline-list dashboard-audit-timeline">
-          <li v-for="log in workbench?.recentAuditLogs ?? []" :key="log.logId" class="timeline-item">
-            <div :class="['timeline-dot', `timeline-dot-${getAuditTone(log.action)}`]" />
-            <div class="timeline-content timeline-content-wide dashboard-audit-entry">
-              <div class="timeline-headline">
-                <p class="timeline-title">
-                  {{ getStudioAuditActionLabel(log.action) }}
-                </p>
-                <span :class="['status-badge', getAuditTone(log.action) === 'success' ? 'published' : getAuditTone(log.action) === 'risk' ? 'failed' : 'archived']">
-                  {{ getStudioTargetTypeLabel(log.targetType) }}
-                </span>
+        <div v-else class="panel-scroll-body">
+          <ol class="timeline-list dashboard-audit-timeline">
+            <li v-for="log in workbench?.recentAuditLogs ?? []" :key="log.logId" class="timeline-item">
+              <div :class="['timeline-dot', `timeline-dot-${getAuditTone(log.action)}`]" />
+              <div class="timeline-content timeline-content-wide dashboard-audit-entry">
+                <div class="timeline-headline">
+                  <p class="timeline-title">
+                    {{ getStudioAuditActionLabel(log.action) }}
+                  </p>
+                  <span :class="['status-badge', getAuditTone(log.action) === 'success' ? 'published' : getAuditTone(log.action) === 'risk' ? 'failed' : 'archived']">
+                    {{ getStudioTargetTypeLabel(log.targetType) }}
+                  </span>
+                </div>
+                <p class="timeline-meta">{{ log.actor }} / {{ new Date(log.createdAt).toLocaleString('zh-CN') }}</p>
+                <p class="item-meta">{{ log.reason }}</p>
               </div>
-              <p class="timeline-meta">{{ log.actor }} / {{ new Date(log.createdAt).toLocaleString('zh-CN') }}</p>
-              <p class="item-meta">{{ log.reason }}</p>
-            </div>
-          </li>
-        </ol>
+            </li>
+          </ol>
+        </div>
       </section>
     </div>
 
@@ -229,14 +236,24 @@ function getAuditTone(action: string) {
 }
 
 .dashboard-metric-card {
-  min-height: 180px;
+  min-height: 122px;
+  padding: 0.85rem 1rem 0.8rem;
 }
 
 .dashboard-metric-top {
   align-items: center;
   display: flex;
   justify-content: space-between;
-  margin-bottom: 1.1rem;
+  margin-bottom: 0.4rem;
+}
+
+.dashboard-metric-card .metric-label,
+.dashboard-metric-card .metric-value {
+  margin: 0;
+}
+
+.dashboard-metric-card .metric-value {
+  font-size: clamp(1.95rem, 3vw, 2.55rem);
 }
 
 .dashboard-metric-icon {
@@ -248,10 +265,10 @@ function getAuditTone(action: string) {
   display: inline-flex;
   font-size: 0.7rem;
   font-weight: 700;
-  height: 2.3rem;
+  height: 2rem;
   justify-content: center;
   letter-spacing: 0.14em;
-  width: 2.3rem;
+  width: 2rem;
 }
 
 .dashboard-metric-card-indigo {
@@ -281,8 +298,20 @@ function getAuditTone(action: string) {
 .quick-actions-panel {
   align-items: center;
   display: flex;
-  gap: 1rem;
+  flex-direction: row;
+  gap: 0.9rem;
   justify-content: space-between;
+  min-height: 68px;
+  overflow: hidden;
+  padding: 0.85rem 1rem;
+}
+
+.quick-actions-copy {
+  align-items: baseline;
+  display: flex;
+  flex: 0 0 auto;
+  gap: 0.7rem;
+  white-space: nowrap;
 }
 
 .quick-actions-kicker {
@@ -290,31 +319,62 @@ function getAuditTone(action: string) {
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.16em;
-  margin: 0 0 0.35rem;
+  margin: 0;
   text-transform: uppercase;
 }
 
 .quick-actions-panel h2 {
   color: var(--studio-text);
-  font-size: 1.08rem;
+  font-size: 1rem;
   font-weight: 620;
   margin: 0;
+  white-space: nowrap;
 }
 
 .quick-actions-row {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
+  flex: 1;
+  flex-wrap: nowrap;
+  gap: 0.55rem;
+  justify-content: flex-end;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 0.05rem;
 }
 
 .quick-action-button {
-  min-width: 118px;
+  flex: 0 0 auto;
+  min-height: 38px;
+  min-width: auto;
+  padding: 0.56rem 0.9rem;
+}
+
+.dashboard-columns {
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.dashboard-primary {
+  align-content: stretch;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  min-height: 0;
+  overflow: hidden;
+}
+
+.dashboard-primary > .panel-card,
+.dashboard-audit-panel {
+  min-height: 0;
+  overflow: hidden;
 }
 
 .dashboard-feed-list,
 .dashboard-pending-grid {
   display: grid;
   gap: 0.85rem;
+  min-height: 0;
 }
 
 .dashboard-feed-item {
@@ -374,11 +434,14 @@ function getAuditTone(action: string) {
 }
 
 .dashboard-audit-panel {
+  display: flex;
   min-height: 100%;
 }
 
 .dashboard-audit-timeline {
+  flex: 1;
   gap: 1.15rem;
+  min-height: 0;
 }
 
 .dashboard-audit-entry {
@@ -407,12 +470,21 @@ function getAuditTone(action: string) {
   .hero-stats-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .dashboard-columns,
+  .dashboard-primary,
+  .dashboard-primary > .panel-card,
+  .dashboard-audit-panel,
+  .dashboard-feed-list,
+  .dashboard-pending-grid,
+  .dashboard-audit-timeline {
+    min-height: auto;
+  }
 }
 
 @media (max-width: 960px) {
   .quick-actions-panel {
-    align-items: flex-start;
-    flex-direction: column;
+    gap: 0.75rem;
   }
 
   .dashboard-feed-item {
@@ -429,6 +501,18 @@ function getAuditTone(action: string) {
 @media (max-width: 640px) {
   .hero-stats-grid {
     grid-template-columns: 1fr;
+  }
+
+  .quick-actions-copy {
+    gap: 0.5rem;
+  }
+
+  .quick-actions-kicker {
+    font-size: 0.66rem;
+  }
+
+  .quick-actions-panel h2 {
+    font-size: 0.92rem;
   }
 }
 </style>

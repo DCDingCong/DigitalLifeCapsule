@@ -3,12 +3,14 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { getStudioLifeLabel, getStudioPreviewScenarioLabel } from '@/display'
+import { buildLifeDetailPath, resolveLifeIdFromRouteParam } from '@/life-route'
 import { createStudioContext, studioClient } from '@/runtime'
 import StudioShell from '@/StudioShell.vue'
 
 const route = useRoute()
 const router = useRouter()
-const lifeId = computed(() => route.params.lifeId as string)
+const lifeRef = computed(() => route.params.lifeRef as string)
+const lifeId = computed(() => resolveLifeIdFromRouteParam(lifeRef.value))
 
 const errorMessage = ref('')
 const isLoading = ref(true)
@@ -112,7 +114,7 @@ onMounted(() => {
           <button class="primary-button" :disabled="isRunning" @click="runPreview">
             {{ isRunning ? '预览中…' : '执行真实预览' }}
           </button>
-          <button class="ghost-button" @click="router.push(`/lives/${lifeId}`)">
+          <button class="ghost-button" @click="router.push(buildLifeDetailPath(lifeId))">
             返回生命详情
           </button>
         </div>

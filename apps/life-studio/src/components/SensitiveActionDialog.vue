@@ -51,15 +51,17 @@ function submitReason() {
             </div>
           </header>
 
-          <label class="field-group">
-            <span>{{ label ?? '复核原因' }}</span>
-            <textarea
-              v-model="reason"
-              class="text-input text-input-area"
-              rows="5"
-              placeholder="请填写本次敏感操作的原因，提交后会进入审计。"
-            />
-          </label>
+          <div class="modal-card-body">
+            <label class="field-group">
+              <span>{{ label ?? '复核原因' }}</span>
+              <textarea
+                v-model="reason"
+                class="text-input text-input-area"
+                rows="5"
+                placeholder="请填写本次敏感操作的原因，提交后会进入审计。"
+              />
+            </label>
+          </div>
 
           <div class="action-row modal-actions">
             <button class="ghost-button" type="button" @click="closeDialog">
@@ -95,7 +97,11 @@ function submitReason() {
   border: 1px solid rgba(255, 255, 255, 0.82);
   border-radius: 28px;
   box-shadow: 0 24px 64px rgba(49, 61, 109, 0.12);
+  display: flex;
+  flex-direction: column;
+  max-height: min(680px, calc(100svh - 2rem));
   max-width: 560px;
+  overflow: hidden;
   padding: 1.4rem;
   position: relative;
   width: min(560px, 100%);
@@ -117,6 +123,13 @@ function submitReason() {
 
 .modal-card-header {
   margin-bottom: 1rem;
+}
+
+.modal-card-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 0.1rem;
 }
 
 .modal-eyebrow {
@@ -142,8 +155,10 @@ function submitReason() {
 }
 
 .modal-actions {
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
   justify-content: flex-end;
   margin-top: 1rem;
+  padding-top: 1rem;
 }
 
 .modal-fade-enter-active,

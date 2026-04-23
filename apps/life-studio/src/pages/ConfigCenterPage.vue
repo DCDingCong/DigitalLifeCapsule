@@ -54,19 +54,19 @@ onMounted(() => {
         正在加载配置中台概览…
       </div>
       <div v-else class="metric-grid">
-        <article class="metric-card">
+        <article class="metric-card config-metric-card">
           <p class="metric-label">Provider 密钥档案</p>
           <p class="metric-value">{{ providerProfiles.length }}</p>
         </article>
-        <article class="metric-card">
+        <article class="metric-card config-metric-card">
           <p class="metric-label">平台配置档案</p>
           <p class="metric-value">{{ platformProfiles.length }}</p>
         </article>
-        <article class="metric-card">
+        <article class="metric-card config-metric-card">
           <p class="metric-label">已发布 Provider</p>
           <p class="metric-value">{{ providerProfiles.filter(item => item.status === 'published').length }}</p>
         </article>
-        <article class="metric-card">
+        <article class="metric-card config-metric-card">
           <p class="metric-label">已发布平台配置</p>
           <p class="metric-value">{{ platformProfiles.filter(item => item.status === 'published').length }}</p>
         </article>
@@ -136,3 +136,48 @@ onMounted(() => {
     </p>
   </StudioShell>
 </template>
+
+<style scoped>
+.config-metric-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+  justify-content: flex-start;
+  min-height: 118px;
+  padding: 0.85rem 1rem 0.8rem;
+}
+
+.config-metric-card .metric-label,
+.config-metric-card .metric-value {
+  margin: 0;
+}
+
+.config-metric-card .metric-value {
+  font-size: clamp(1.95rem, 3vw, 2.55rem);
+}
+
+.dashboard-columns {
+  flex: 1;
+  min-height: 0;
+}
+
+.dashboard-columns > .panel-card {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.compact-list {
+  min-height: 0;
+  overflow: auto;
+  padding-right: 0.15rem;
+}
+
+@media (max-width: 1180px) {
+  .dashboard-columns,
+  .dashboard-columns > .panel-card,
+  .compact-list {
+    min-height: auto;
+    overflow: visible;
+  }
+}
+</style>

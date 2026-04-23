@@ -5,12 +5,14 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { getStudioLifeLabel } from '@/display'
+import { buildLifeDetailPath, resolveLifeIdFromRouteParam } from '@/life-route'
 import { createStudioContext, studioClient } from '@/runtime'
 import StudioShell from '@/StudioShell.vue'
 
 const route = useRoute()
 const router = useRouter()
-const lifeId = computed(() => route.params.lifeId as string)
+const lifeRef = computed(() => route.params.lifeRef as string)
+const lifeId = computed(() => resolveLifeIdFromRouteParam(lifeRef.value))
 
 const errorMessage = ref('')
 const isLoading = ref(true)
@@ -103,7 +105,7 @@ onMounted(() => {
         <button class="primary-button" :disabled="isSaving" @click="saveAvailability">
           {{ isSaving ? '保存中…' : '保存状态' }}
         </button>
-        <button class="ghost-button" @click="router.push(`/lives/${workspace.lifeId}`)">
+        <button class="ghost-button" @click="router.push(buildLifeDetailPath(workspace.lifeId))">
           返回生命详情
         </button>
       </div>

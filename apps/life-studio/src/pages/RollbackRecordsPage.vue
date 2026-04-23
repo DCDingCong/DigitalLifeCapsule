@@ -3,12 +3,14 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { getStudioLifeLabel, getStudioStatusLabel } from '@/display'
+import { buildLifeReleaseRecordsPath, resolveLifeIdFromRouteParam } from '@/life-route'
 import { studioClient } from '@/runtime'
 import StudioShell from '@/StudioShell.vue'
 
 const route = useRoute()
 const router = useRouter()
-const lifeId = computed(() => route.params.lifeId as string)
+const lifeRef = computed(() => route.params.lifeRef as string)
+const lifeId = computed(() => resolveLifeIdFromRouteParam(lifeRef.value))
 
 const errorMessage = ref('')
 const isLoading = ref(true)
@@ -63,7 +65,7 @@ onMounted(() => {
           </div>
           <pre class="code-block">{{ record.diffJson }}</pre>
           <div class="action-row">
-            <button class="ghost-button" @click="router.push(`/release-records/${record.lifeId}`)">
+            <button class="ghost-button" @click="router.push(buildLifeReleaseRecordsPath(record.lifeId))">
               查看发布记录
             </button>
           </div>

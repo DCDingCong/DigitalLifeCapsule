@@ -1,25 +1,27 @@
 <script setup lang="ts">
 import type {
-  AdminLifeProactiveInteractionTaskTrigger,
   AdminLifeWorkspace,
+  AdminProactiveInteractionTaskTrigger,
+  LifeDirectoryEntry,
 } from '@digital-life-capsule/life-customer-contracts'
 import type { PlatformConfigProfile } from '@digital-life-capsule/life-customer-domain'
 
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import StudioTreeView from '@/components/StudioTreeView.vue'
 import {
-  getStudioGovernanceBufferLabel,
-  getStudioGovernanceIntimacyCapLabel,
-  getStudioGovernanceRefusalModeLabel,
-  getStudioGovernanceRiskLabel,
-  getStudioInterpretationUncertaintyLabel,
   getStudioLifeLabel,
-  getStudioPersonaStateLabel,
   getStudioStatusLabel,
   getStudioVoicePackSourceLabel,
 } from '@/display'
+import {
+  buildLifeAvailabilityPath,
+  buildLifeDetailPath,
+  buildLifeObserverPath,
+  buildLifePreviewPath,
+  buildLifeVoiceAssetsPath,
+  resolveLifeIdFromRouteParam,
+} from '@/life-route'
 import {
   boundaryStrengthOptions,
   emotionalBaselineOptions,
@@ -34,7 +36,8 @@ import StudioShell from '@/StudioShell.vue'
 
 const route = useRoute()
 const router = useRouter()
-const lifeId = computed(() => route.params.lifeId as string)
+const lifeRef = computed(() => route.params.lifeRef as string)
+const lifeId = computed(() => resolveLifeIdFromRouteParam(lifeRef.value))
 
 const errorMessage = ref('')
 const isLoading = ref(true)
@@ -147,6 +150,10 @@ const anchorSections = [
   { description: '模型、语音和平台档案引用。', id: 'capability', label: '能力配置' },
 ] as const
 
+type EditorSectionId = (typeof anchorSections)[number]['id']
+
+const activeSectionId = ref<EditorSectionId>(anchorSections[0].id)
+
 function normalizeMultilineText(value: string) {
   return [...new Set(value.split('\n').map(item => item.trim()).filter(Boolean))]
 }
@@ -159,13 +166,6 @@ function formatDateTime(value: null | string | undefined) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN')
 }
 
-function formatListText(values: string[] | undefined, emptyText = '暂无') {
-  if (!values || values.length === 0)
-    return emptyText
-
-  return values.join('、')
-}
-
 function formatTriggerText(values: string[] | undefined, emptyText = '暂无') {
   if (!values || values.length === 0)
     return emptyText
@@ -173,13 +173,6 @@ function formatTriggerText(values: string[] | undefined, emptyText = '暂无') {
   return values
     .map(value => proactiveTriggerOptions.find(option => option.value === value)?.label ?? value)
     .join('、')
-}
-
-function getProfileLabel(profiles: PlatformConfigProfile[], profileId: null | string | undefined) {
-  if (!profileId)
-    return '未绑定'
-
-  return profiles.find(profile => profile.profileId === profileId)?.label ?? profileId
 }
 
 const identityTagsText = computed({
@@ -217,46 +210,27 @@ const preferredTopicsText = computed({
   },
 })
 
-const activeVoicePack = computed(() => {
-  return form.voicePacks.find(voicePack => voicePack.voicePackId === form.activeVoicePackId) ?? null
-})
+const activeSection = computed(() => anchorSections.find(section => section.id === activeSectionId.value) ?? anchorSections[0])
+const activeLifeLabel = computed(() => getStudioLifeLabel({ displayName: form.displayName, lifeId: form.lifeId }))
+const availableLives = computed<LifeDirectoryEntry[]>(() => {
+  if (studioState.lives.length > 0)
+    return studioState.lives
 
-const voicePackDraftChanged = computed(() => {
   if (!workspace.value)
-    return false
+    return []
 
-  return workspace.value.activeVoicePackId !== form.activeVoicePackId
-    || workspace.value.speechSettings.provider !== form.speechSettings.provider
-    || workspace.value.speechSettings.model !== form.speechSettings.model
-    || workspace.value.speechSettings.voice !== form.speechSettings.voice
-    || workspace.value.speechSettings.rate !== form.speechSettings.rate
+  return [{
+    displayName: workspace.value.displayName,
+    isAvailable: workspace.value.isAvailable,
+    lifeId: workspace.value.lifeId,
+    summary: workspace.value.summary,
+  }]
 })
-
-const observerTrees = computed(() => [
-  {
-    description: '运行期人格状态，来自最近一段真实交互判断。',
-    label: 'personaState',
-    value: form.personaState,
-  },
-  {
-    description: '当前交互治理摘要，只读观察。',
-    label: 'interactionGovernance',
-    value: form.interactionGovernance ?? { summary: '暂无治理摘要' },
-  },
-  {
-    description: '解释器输出的运行期摘要，只读观察。',
-    label: 'interpretationSummary',
-    value: form.interpretationSummary ?? { summary: '暂无解释摘要' },
-  },
-])
-
 const workspaceStatusText = computed(() => form.isAvailable ? '在线中' : '离线中')
 const publishedAtText = computed(() => formatDateTime(form.lastPublishedAt))
 const updatedAtText = computed(() => formatDateTime(form.updatedAt))
 const createdAtText = computed(() => formatDateTime(form.createdAt))
-const gatewayProfileLabel = computed(() => getProfileLabel(gatewayProfiles.value, form.configDraft.gatewayRouteProfileId))
-const voiceProfileLabel = computed(() => getProfileLabel(voiceProfiles.value, form.configDraft.voiceExpressionProfileId))
-const governanceProfileLabel = computed(() => getProfileLabel(governanceProfiles.value, form.configDraft.governanceProfileId))
+const sharedMemoryStatusText = computed(() => form.sharedMemorySummary && form.sharedMemoryContent ? '可发布' : '待补齐')
 
 function setActiveVoicePack(voicePackId: string) {
   const nextVoicePack = form.voicePacks.find(voicePack => voicePack.voicePackId === voicePackId)
@@ -270,7 +244,7 @@ function setActiveVoicePack(voicePackId: string) {
   form.speechSettings.voice = nextVoicePack.voiceId
 }
 
-function toggleProactiveTrigger(trigger: AdminLifeProactiveInteractionTaskTrigger) {
+function toggleProactiveTrigger(trigger: AdminProactiveInteractionTaskTrigger) {
   if (form.proactiveSettings.allowedTriggers.includes(trigger)) {
     form.proactiveSettings.allowedTriggers = form.proactiveSettings.allowedTriggers.filter(item => item !== trigger)
     return
@@ -283,22 +257,36 @@ function syncForm(value: AdminLifeWorkspace) {
   Object.assign(form, createEmptyWorkspaceForm(), structuredClone(value))
 }
 
+function isEditorSectionId(value: unknown): value is EditorSectionId {
+  return typeof value === 'string' && anchorSections.some(section => section.id === value)
+}
+
+function syncActiveSection(value: unknown) {
+  activeSectionId.value = isEditorSectionId(value) ? value : anchorSections[0].id
+}
+
 async function loadWorkspace() {
   isLoading.value = true
   errorMessage.value = ''
 
   try {
-    const [currentWorkspace, gateway, voice, governance] = await Promise.all([
+    const livesPromise = studioState.lives.length > 0
+      ? Promise.resolve(studioState.lives)
+      : studioClient.getAdminLifeWorkspaces()
+
+    const [currentWorkspace, gateway, voice, governance, lives] = await Promise.all([
       studioClient.getAdminLifeWorkspace(lifeId.value),
       studioClient.getPlatformConfigProfiles('gateway-route'),
       studioClient.getPlatformConfigProfiles('voice-expression'),
       studioClient.getPlatformConfigProfiles('governance-template'),
+      livesPromise,
     ])
 
     workspace.value = currentWorkspace
     gatewayProfiles.value = gateway
     voiceProfiles.value = voice
     governanceProfiles.value = governance
+    studioState.lives = lives
     studioState.currentLifeId = currentWorkspace.lifeId
     syncForm(currentWorkspace)
   }
@@ -352,14 +340,53 @@ async function generateBundle() {
   }
 }
 
-onMounted(() => {
+function handleLifeChange(nextLifeId: string) {
+  if (!nextLifeId || nextLifeId === lifeId.value)
+    return
+
+  void router.push({
+    path: buildLifeDetailPath(nextLifeId),
+    query: { ...route.query, section: activeSectionId.value },
+  })
+}
+
+function handleLifePickerChange(event: Event) {
+  const target = event.target
+  if (!(target instanceof HTMLSelectElement))
+    return
+
+  handleLifeChange(target.value)
+}
+
+function goToObserverPage() {
+  void router.push(buildLifeObserverPath(lifeId.value))
+}
+
+function setActiveSection(sectionId: EditorSectionId) {
+  if (sectionId === activeSectionId.value && route.query.section === sectionId)
+    return
+
+  activeSectionId.value = sectionId
+  void router.replace({
+    query: {
+      ...route.query,
+      section: sectionId,
+    },
+  })
+}
+
+watch(() => route.query.section, (value) => {
+  syncActiveSection(Array.isArray(value) ? value[0] : value)
+}, { immediate: true })
+
+watch(lifeId, () => {
   void loadWorkspace()
-})
+}, { immediate: true })
 </script>
 
 <template>
   <StudioShell
-    :description="workspace ? '在这里统一编辑生命草稿，并在右侧观察运行期只读摘要。' : '正在加载生命详情...'"
+    :description="workspace ? '在这里维护生命草稿、人格配置与发布前能力档案。' : '正在加载生命详情...'"
     :title="workspace ? getStudioLifeLabel({ displayName: workspace.displayName, lifeId: workspace.lifeId }) : '生命详情'"
   >
     <section v-if="isLoading" class="panel-card empty-state">
@@ -371,30 +398,42 @@ onMounted(() => {
     </section>
 
     <div v-else class="life-workbench">
-      <header class="panel-card life-command-bar">
-        <div class="life-command-copy">
-          <p class="life-overline">Life Workspace</p>
-          <h2>{{ getStudioLifeLabel({ displayName: form.displayName, lifeId: form.lifeId }) }}</h2>
-          <p class="life-command-summary">
-            {{ form.summary || '先补齐一句话定位，便于控制台、发布中心和预览页统一展示。' }}
-          </p>
-          <div class="life-command-meta">
-            <span :class="['status-badge', form.status]">{{ getStudioStatusLabel(form.status) }}</span>
-            <span :class="['status-badge', form.isAvailable ? 'published' : 'archived']">{{ workspaceStatusText }}</span>
-            <span class="glass-chip">最后更新 {{ updatedAtText }}</span>
-            <span class="glass-chip">上次发布 {{ publishedAtText }}</span>
+      <header class="panel-card life-toolbar">
+        <div class="life-toolbar-group life-toolbar-life">
+          <label class="toolbar-field life-picker">
+            <span class="toolbar-label">当前生命</span>
+            <select :value="lifeId" class="text-input toolbar-select" @change="handleLifePickerChange">
+              <option v-for="life in availableLives" :key="life.lifeId" :value="life.lifeId">
+                {{ getStudioLifeLabel({ displayName: life.displayName, lifeId: life.lifeId }) }}
+              </option>
+            </select>
+          </label>
+
+          <div class="life-toolbar-copy">
+            <strong>{{ activeLifeLabel }}</strong>
+            <span>{{ form.summary || '请补充一句话简介，便于列表与发布场景统一识别。' }}</span>
           </div>
         </div>
 
-        <div class="life-command-actions">
-          <button class="secondary-button" :disabled="isSaving" @click="saveWorkspace">
-            {{ isSaving ? '保存中...' : '保存草稿' }}
+        <div class="life-toolbar-group life-toolbar-status">
+          <span :class="['status-badge', form.status]">{{ getStudioStatusLabel(form.status) }}</span>
+          <span :class="['status-badge', form.isAvailable ? 'published' : 'archived']">{{ workspaceStatusText }}</span>
+          <span class="glass-chip">最后更新 {{ updatedAtText }}</span>
+          <span class="glass-chip">上次发布 {{ publishedAtText }}</span>
+        </div>
+
+        <div class="life-toolbar-actions">
+          <button class="ghost-button" @click="goToObserverPage">
+            运行与观察
           </button>
-          <button class="ghost-button" @click="router.push(`/preview/${lifeId}`)">
+          <button class="ghost-button" @click="router.push(buildLifePreviewPath(lifeId))">
             预览
           </button>
-          <button class="ghost-button" @click="router.push(`/lives/${lifeId}/availability`)">
+          <button class="ghost-button" @click="router.push(buildLifeAvailabilityPath(lifeId))">
             上下线管理
+          </button>
+          <button class="secondary-button" :disabled="isSaving" @click="saveWorkspace">
+            {{ isSaving ? '保存中...' : '保存草稿' }}
           </button>
           <button class="primary-button" :disabled="isGenerating" @click="generateBundle">
             {{ isGenerating ? '生成中...' : '生成待发布包' }}
@@ -403,40 +442,54 @@ onMounted(() => {
       </header>
 
       <div class="life-detail-layout">
-        <aside class="panel-card anchor-panel">
-          <div class="anchor-panel-body">
-            <p class="side-overline">Section Map</p>
-            <nav class="anchor-list">
-              <a
+        <aside class="panel-card section-nav-panel">
+          <div class="section-nav-shell">
+            <p class="side-overline">Config Tabs</p>
+            <nav class="section-tab-list">
+              <button
                 v-for="section in anchorSections"
                 :key="section.id"
-                :href="`#${section.id}`"
-                class="anchor-link"
+                :class="['section-tab', { active: activeSectionId === section.id }]"
+                type="button"
+                @click="setActiveSection(section.id)"
               >
-                <span class="anchor-link-title">{{ section.label }}</span>
-                <span class="anchor-link-desc">{{ section.description }}</span>
-              </a>
+                <span class="section-tab-label">{{ section.label }}</span>
+              </button>
             </nav>
 
-            <div class="anchor-summary">
-              <div class="anchor-summary-card">
+            <div class="section-nav-footer">
+              <div class="section-nav-card">
                 <span>创建时间</span>
                 <strong>{{ createdAtText }}</strong>
               </div>
-              <div class="anchor-summary-card">
+              <div class="section-nav-card">
                 <span>配置草稿</span>
                 <strong>{{ form.lifeConfigDraftId || '尚未生成' }}</strong>
               </div>
-              <div class="anchor-summary-card">
+              <div class="section-nav-card">
                 <span>共享记忆状态</span>
-                <strong>{{ form.sharedMemorySummary && form.sharedMemoryContent ? '可发布' : '待补齐' }}</strong>
+                <strong>{{ sharedMemoryStatusText }}</strong>
               </div>
             </div>
           </div>
         </aside>
 
-        <div class="life-editor-column">
-          <section id="basic" class="panel-card editor-section">
+        <section class="panel-card editor-stage">
+          <header class="editor-stage-header">
+            <div class="editor-stage-copy">
+              <p class="side-overline">Editor</p>
+              <h3>{{ activeSection.label }}</h3>
+              <p>{{ activeSection.description }}</p>
+            </div>
+
+            <div class="editor-stage-meta">
+              <span class="glass-chip">生命 ID {{ form.lifeId }}</span>
+              <span class="glass-chip">当前语音包 {{ form.activeVoicePackId || '未选择' }}</span>
+            </div>
+          </header>
+
+          <div class="editor-stage-body">
+          <section v-show="activeSectionId === 'basic'" id="basic" class="editor-section">
             <header class="editor-section-header">
               <div>
                 <p class="side-overline">Basic</p>
@@ -469,7 +522,7 @@ onMounted(() => {
             </div>
           </section>
 
-          <section id="persona" class="panel-card editor-section">
+          <section v-show="activeSectionId === 'persona'" id="persona" class="editor-section">
             <header class="editor-section-header">
               <div>
                 <p class="side-overline">Identity</p>
@@ -555,7 +608,7 @@ onMounted(() => {
             </div>
           </section>
 
-          <section id="memory" class="panel-card editor-section">
+          <section v-show="activeSectionId === 'memory'" id="memory" class="editor-section">
             <header class="editor-section-header">
               <div>
                 <p class="side-overline">Memory</p>
@@ -597,7 +650,7 @@ onMounted(() => {
             </div>
           </section>
 
-          <section id="governance" class="panel-card editor-section">
+          <section v-show="activeSectionId === 'governance'" id="governance" class="editor-section">
             <header class="editor-section-header">
               <div>
                 <p class="side-overline">Governance</p>
@@ -672,7 +725,7 @@ onMounted(() => {
             </div>
           </section>
 
-          <section id="capability" class="panel-card editor-section">
+          <section v-show="activeSectionId === 'capability'" id="capability" class="editor-section">
             <header class="editor-section-header">
               <div>
                 <p class="side-overline">Capability</p>
@@ -769,7 +822,7 @@ onMounted(() => {
                   <h4>当前语音包池</h4>
                   <p>这里展示所有可用 voice pack；在右侧切换当前语音包时，这里的卡片也会同步高亮。</p>
                 </div>
-                <button class="ghost-button" type="button" @click="router.push(`/lives/${lifeId}/voice-assets`)">
+                <button class="ghost-button" type="button" @click="router.push(buildLifeVoiceAssetsPath(lifeId))">
                   进入语音资产页
                 </button>
               </div>
@@ -826,139 +879,8 @@ onMounted(() => {
               </div>
             </div>
           </section>
-        </div>
-
-        <aside class="panel-card observer-column">
-          <div class="observer-shell">
-            <section class="observer-card">
-              <header class="observer-header">
-                <div>
-                  <p class="side-overline">Observer</p>
-                  <h3>运行期观察面</h3>
-                </div>
-                <span class="observer-hint">只读</span>
-              </header>
-
-              <div class="observer-stat-grid">
-                <article class="observer-stat">
-                  <span>人格状态</span>
-                  <strong>{{ getStudioPersonaStateLabel(form.personaState) }}</strong>
-                </article>
-                <article class="observer-stat">
-                  <span>治理风险</span>
-                  <strong>{{ getStudioGovernanceRiskLabel(form.interactionGovernance?.riskLevel) }}</strong>
-                </article>
-                <article class="observer-stat">
-                  <span>解释不确定性</span>
-                  <strong>{{ getStudioInterpretationUncertaintyLabel(form.interpretationSummary?.uncertaintyLevel) }}</strong>
-                </article>
-                <article class="observer-stat">
-                  <span>允许触发器</span>
-                  <strong>{{ formatTriggerText(form.interactionGovernance?.allowedProactiveTriggers) }}</strong>
-                </article>
-              </div>
-            </section>
-
-            <section class="observer-card">
-              <header class="observer-header">
-                <div>
-                  <h3>状态树</h3>
-                  <p>用折叠树观察 personaState、interactionGovernance 与 interpretationSummary。</p>
-                </div>
-              </header>
-
-              <div class="tree-stack">
-                <div v-for="tree in observerTrees" :key="tree.label" class="tree-card">
-                  <div class="tree-copy">
-                    <p class="tree-title">{{ tree.label }}</p>
-                    <p class="tree-desc">{{ tree.description }}</p>
-                  </div>
-                  <StudioTreeView :label="tree.label" :value="tree.value" />
-                </div>
-              </div>
-            </section>
-
-            <section class="observer-card">
-              <header class="observer-header">
-                <div>
-                  <h3>当前语音资产</h3>
-                  <p>切换 activeVoicePackId 会同步写入下方 speechSettings，保存草稿后生效。</p>
-                </div>
-              </header>
-
-              <label class="field-group">
-                <span>当前语音包</span>
-                <select v-model="form.activeVoicePackId" class="text-input" @change="form.activeVoicePackId && setActiveVoicePack(form.activeVoicePackId)">
-                  <option :value="null">未选择</option>
-                  <option v-for="voicePack in form.voicePacks" :key="voicePack.voicePackId" :value="voicePack.voicePackId">
-                    {{ voicePack.name }}
-                  </option>
-                </select>
-              </label>
-
-              <div class="observer-stat-grid compact">
-                <article class="observer-stat">
-                  <span>Provider</span>
-                  <strong>{{ activeVoicePack?.provider || form.speechSettings.provider }}</strong>
-                </article>
-                <article class="observer-stat">
-                  <span>Voice</span>
-                  <strong>{{ activeVoicePack?.voiceId || form.speechSettings.voice }}</strong>
-                </article>
-                <article class="observer-stat">
-                  <span>资产包</span>
-                  <strong>{{ activeVoicePack?.assetPackageId || '未绑定' }}</strong>
-                </article>
-                <article class="observer-stat">
-                  <span>语音资产包总数</span>
-                  <strong>{{ form.voiceAssetPackages.length }}</strong>
-                </article>
-              </div>
-
-              <div class="observer-inline-info">
-                <span class="glass-chip">路由档案：{{ gatewayProfileLabel }}</span>
-                <span class="glass-chip">表达档案：{{ voiceProfileLabel }}</span>
-                <span class="glass-chip">治理模板：{{ governanceProfileLabel }}</span>
-              </div>
-
-              <p v-if="voicePackDraftChanged" class="status-message warning inline-message">
-                已切换当前语音包或语音参数，记得保存草稿。
-              </p>
-            </section>
-
-            <section class="observer-card">
-              <header class="observer-header">
-                <div>
-                  <h3>治理摘要</h3>
-                  <p>这里帮助你快速对照右侧运行期输出和左侧编辑配置。</p>
-                </div>
-              </header>
-
-              <div class="observer-summary-list">
-                <div class="observer-summary-item">
-                  <span>缓冲模式</span>
-                  <strong>{{ getStudioGovernanceBufferLabel(form.interactionGovernance?.bufferMode) }}</strong>
-                </div>
-                <div class="observer-summary-item">
-                  <span>亲密度上限</span>
-                  <strong>{{ getStudioGovernanceIntimacyCapLabel(form.interactionGovernance?.intimacyCap) }}</strong>
-                </div>
-                <div class="observer-summary-item">
-                  <span>拒绝模式</span>
-                  <strong>{{ getStudioGovernanceRefusalModeLabel(form.interactionGovernance?.refusalMode) }}</strong>
-                </div>
-                <div class="observer-summary-item">
-                  <span>抑制触发器</span>
-                  <strong>{{ formatTriggerText(form.interactionGovernance?.suppressedProactiveTriggers) }}</strong>
-                </div>
-                <div class="observer-summary-item">
-                  <span>事件类型</span>
-                  <strong>{{ formatListText(form.interactionGovernance?.eventTypes) }}</strong>
-                </div>
-              </div>
-            </section>
           </div>
-        </aside>
+        </section>
       </div>
 
       <p v-if="errorMessage" class="status-message danger">{{ errorMessage }}</p>
@@ -969,30 +891,15 @@ onMounted(() => {
 <style scoped>
 .life-workbench {
   display: flex;
-  flex-direction: column;
-  gap: 24px;
-}
-
-.life-command-bar {
-  align-items: flex-start;
-  display: flex;
-  gap: 20px;
-  justify-content: space-between;
-  padding: 28px;
-  position: sticky;
-  top: 0;
-  z-index: 15;
-}
-
-.life-command-copy {
-  display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 10px;
+  gap: 24px;
+  min-height: 0;
+  overflow: hidden;
 }
 
-.life-overline,
-.side-overline {
+.side-overline,
+.toolbar-label {
   color: rgba(79, 70, 229, 0.8);
   font-size: 0.76rem;
   font-weight: 700;
@@ -1001,28 +908,66 @@ onMounted(() => {
   text-transform: uppercase;
 }
 
-.life-command-copy h2,
-.editor-section-header h3,
-.observer-header h3 {
+.life-toolbar {
+  align-items: center;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 16px;
+  justify-content: space-between;
+  padding: 20px 24px;
+}
+
+.life-toolbar-group {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  min-width: 0;
+}
+
+.life-toolbar-life {
+  flex: 1 1 420px;
+}
+
+.toolbar-field {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  min-width: 0;
+}
+
+.life-picker {
+  flex: 0 1 340px;
+}
+
+.toolbar-select {
+  min-width: 220px;
+}
+
+.life-toolbar-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.life-toolbar-copy strong {
   color: var(--studio-text);
-  font-size: 1.7rem;
-  font-weight: 520;
-  letter-spacing: -0.03em;
-  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
 }
 
-.life-command-summary,
-.editor-section-header p,
-.observer-header p,
-.tree-desc,
-.voice-pack-card-header p {
+.life-toolbar-copy span {
   color: var(--studio-text-soft);
-  line-height: 1.7;
-  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.6;
 }
 
-.life-command-meta,
-.observer-inline-info {
+.life-toolbar-status,
+.editor-stage-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
@@ -1037,79 +982,77 @@ onMounted(() => {
   padding: 8px 14px;
 }
 
-.life-command-actions {
-  align-items: center;
+.life-toolbar-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  justify-content: flex-end;
-  max-width: 420px;
+  margin-left: auto;
 }
 
 .life-detail-layout {
   display: grid;
+  flex: 1;
   gap: 24px;
-  grid-template-columns: 220px minmax(0, 1fr) 360px;
-  align-items: start;
+  grid-template-columns: 220px minmax(0, 1fr);
+  min-height: 0;
 }
 
-.anchor-panel,
-.observer-column {
-  position: sticky;
-  top: 128px;
+.section-nav-panel,
+.editor-stage {
+  min-height: 0;
+  overflow: hidden;
 }
 
-.anchor-panel-body,
-.observer-shell {
+.section-nav-shell {
   display: flex;
   flex-direction: column;
   gap: 18px;
+  height: 100%;
 }
 
-.anchor-list {
+.section-tab-list {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.anchor-link {
-  background: rgba(255, 255, 255, 0.48);
+.section-tab {
+  background: rgba(255, 255, 255, 0.42);
   border: 1px solid rgba(255, 255, 255, 0.72);
-  border-radius: 22px;
-  color: inherit;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  border-radius: 18px;
+  color: var(--studio-text-muted);
+  cursor: pointer;
   padding: 14px 16px;
-  text-decoration: none;
-  transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+  text-align: left;
+  transition: background 180ms ease, border-color 180ms ease, color 180ms ease, transform 180ms ease;
 }
 
-.anchor-link:hover {
+.section-tab:hover {
   background: rgba(255, 255, 255, 0.66);
-  border-color: rgba(79, 70, 229, 0.26);
-  transform: translateY(-2px);
-}
-
-.anchor-link-title {
   color: var(--studio-text);
-  font-weight: 650;
+  transform: translateY(-1px);
 }
 
-.anchor-link-desc {
-  color: var(--studio-text-faint);
-  font-size: 0.83rem;
-  line-height: 1.55;
+.section-tab.active {
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.14), rgba(255, 255, 255, 0.8));
+  border-color: rgba(99, 102, 241, 0.24);
+  color: var(--studio-text);
+  box-shadow: var(--studio-shadow), var(--studio-inset);
 }
 
-.anchor-summary {
+.section-tab-label {
+  display: block;
+  font-size: 0.95rem;
+  font-weight: 620;
+}
+
+.section-nav-footer {
   display: grid;
-  gap: 12px;
+  gap: 10px;
+  margin-top: auto;
 }
 
-.anchor-summary-card,
-.observer-stat,
-.observer-summary-item {
+.section-nav-card {
   background: rgba(255, 255, 255, 0.44);
   border: 1px solid rgba(255, 255, 255, 0.7);
   border-radius: 20px;
@@ -1119,10 +1062,7 @@ onMounted(() => {
   padding: 14px 16px;
 }
 
-.anchor-summary-card span,
-.observer-stat span,
-.observer-summary-item span,
-.tree-title {
+.section-nav-card span {
   color: var(--studio-text-faint);
   font-size: 0.78rem;
   font-weight: 700;
@@ -1130,31 +1070,63 @@ onMounted(() => {
   text-transform: uppercase;
 }
 
-.anchor-summary-card strong,
-.observer-stat strong,
-.observer-summary-item strong {
+.section-nav-card strong {
   color: var(--studio-text);
   font-size: 0.98rem;
   font-weight: 620;
 }
 
-.life-editor-column {
+.editor-stage {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 20px;
+  padding: 24px;
+}
+
+.editor-stage-header {
+  align-items: flex-start;
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+}
+
+.editor-stage-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.editor-stage-copy h3 {
+  color: var(--studio-text);
+  font-size: 1.8rem;
+  font-weight: 560;
+  letter-spacing: -0.04em;
+  margin: 0;
+}
+
+.editor-stage-copy p {
+  color: var(--studio-text-soft);
+  line-height: 1.7;
+  margin: 0;
+  max-width: 56ch;
+}
+
+.editor-stage-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 0.15rem;
 }
 
 .editor-section {
-  padding: 26px;
-  scroll-margin-top: 128px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-height: 100%;
 }
 
 .editor-section-header {
-  align-items: flex-start;
-  display: flex;
-  gap: 18px;
-  justify-content: space-between;
-  margin-bottom: 22px;
+  display: none;
 }
 
 .trigger-panel,
@@ -1165,7 +1137,7 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 18px;
-  margin-top: 20px;
+  margin-top: 4px;
   padding: 20px;
 }
 
@@ -1185,10 +1157,17 @@ onMounted(() => {
   justify-content: space-between;
 }
 
-.voice-pack-heading p {
+.voice-pack-heading p,
+.voice-pack-card-header p,
+.voice-pack-preview,
+.voice-pack-sample {
   color: var(--studio-text-soft);
-  line-height: 1.7;
-  margin: 8px 0 0;
+  line-height: 1.65;
+  margin: 0;
+}
+
+.voice-pack-sample {
+  color: var(--studio-text-faint);
 }
 
 .trigger-grid {
@@ -1212,83 +1191,29 @@ onMounted(() => {
 .trigger-chip.active {
   background: linear-gradient(135deg, rgba(79, 70, 229, 0.16), rgba(59, 130, 246, 0.16));
   border-color: rgba(79, 70, 229, 0.3);
-  color: var(--studio-accent-strong);
+  color: var(--studio-accent-hover);
+}
+
+.check-row {
+  align-items: center;
+  color: var(--studio-text);
+  display: flex;
+  gap: 10px;
+}
+
+.check-row input {
+  margin: 0;
+}
+
+.field-hint {
+  color: var(--studio-text-faint);
+  font-size: 0.82rem;
+  line-height: 1.6;
+  margin: 0;
 }
 
 .memory-editor {
   min-height: 220px;
-}
-
-.observer-column {
-  background: rgba(220, 226, 240, 0.56);
-}
-
-.observer-card {
-  background: rgba(255, 255, 255, 0.34);
-  border: 1px solid rgba(255, 255, 255, 0.68);
-  border-radius: 26px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 20px;
-}
-
-.observer-header {
-  align-items: flex-start;
-  display: flex;
-  gap: 12px;
-  justify-content: space-between;
-}
-
-.observer-hint {
-  background: rgba(79, 70, 229, 0.14);
-  border-radius: 999px;
-  color: var(--studio-accent-strong);
-  font-size: 0.76rem;
-  font-weight: 700;
-  padding: 7px 12px;
-}
-
-.observer-stat-grid {
-  display: grid;
-  gap: 12px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.observer-stat-grid.compact {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.tree-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.tree-card {
-  background: rgba(255, 255, 255, 0.48);
-  border: 1px solid rgba(255, 255, 255, 0.72);
-  border-radius: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 16px;
-}
-
-.tree-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.observer-summary-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.inline-message {
-  margin: 0;
 }
 
 .compact-empty {
@@ -1328,48 +1253,64 @@ onMounted(() => {
   font-size: 0.84rem;
 }
 
-.voice-pack-preview,
-.voice-pack-sample {
-  color: var(--studio-text-soft);
-  line-height: 1.65;
-  margin: 0;
+@media (max-width: 1180px) {
+  .life-toolbar {
+    align-items: flex-start;
+  }
+
+  .life-toolbar-actions {
+    margin-left: 0;
+  }
 }
 
-.voice-pack-sample {
-  color: var(--studio-text-faint);
-}
+@media (max-width: 980px) {
+  .life-workbench,
+  .life-detail-layout,
+  .editor-stage,
+  .editor-stage-body,
+  .section-nav-panel {
+    min-height: auto;
+    overflow: visible;
+  }
 
-@media (max-width: 1380px) {
   .life-detail-layout {
-    grid-template-columns: 200px minmax(0, 1fr);
+    grid-template-columns: 1fr;
   }
 
-  .observer-column {
-    grid-column: 1 / -1;
-    position: static;
+  .section-tab-list {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .section-tab {
+    min-width: 150px;
+  }
+
+  .section-nav-footer {
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    margin-top: 0;
   }
 }
 
-@media (max-width: 1120px) {
-  .life-command-bar,
-  .editor-section-header,
+@media (max-width: 720px) {
+  .life-toolbar,
+  .section-nav-panel,
+  .editor-stage {
+    padding: 20px;
+  }
+
+  .toolbar-field,
+  .editor-stage-header,
   .voice-pack-heading,
   .voice-pack-card-header,
-  .voice-pack-actions,
-  .observer-header {
+  .voice-pack-actions {
+    align-items: flex-start;
     flex-direction: column;
   }
 
-  .life-detail-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .anchor-panel {
-    position: static;
-  }
-
-  .observer-stat-grid {
-    grid-template-columns: 1fr;
+  .life-picker,
+  .toolbar-select {
+    width: 100%;
   }
 }
 </style>

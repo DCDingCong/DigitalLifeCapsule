@@ -84,7 +84,8 @@ onMounted(() => {
       <div v-else-if="filteredLogs.length === 0" class="empty-state">
         当前筛选条件下没有审计记录。
       </div>
-      <ol v-else class="timeline-list">
+      <div v-else class="panel-scroll-body">
+        <ol class="timeline-list">
         <li v-for="log in filteredLogs" :key="log.logId" class="timeline-item">
           <div class="timeline-dot" />
           <div class="timeline-content timeline-content-wide">
@@ -107,7 +108,8 @@ onMounted(() => {
             </p>
           </div>
         </li>
-      </ol>
+        </ol>
+      </div>
     </section>
 
     <p v-if="errorMessage" class="status-message danger">

@@ -3,6 +3,12 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { getStudioLifeLabel, getStudioStatusLabel } from '@/display'
+import {
+  buildLifeAvailabilityPath,
+  buildLifeDetailPath,
+  buildLifePreviewPath,
+  buildLifeReleaseRecordsPath,
+} from '@/life-route'
 import { studioClient, studioState } from '@/runtime'
 import StudioShell from '@/StudioShell.vue'
 
@@ -82,16 +88,16 @@ onMounted(() => {
               <td>{{ new Date(life.updatedAt).toLocaleString('zh-CN') }}</td>
               <td class="align-right">
                 <div class="table-actions">
-                  <button class="ghost-button" @click="router.push(`/lives/${life.lifeId}`)">
+                  <button class="ghost-button" @click="router.push(buildLifeDetailPath(life.lifeId))">
                     详情
                   </button>
-                  <button class="ghost-button" @click="router.push(`/preview/${life.lifeId}`)">
+                  <button class="ghost-button" @click="router.push(buildLifePreviewPath(life.lifeId))">
                     预览
                   </button>
-                  <button class="ghost-button" @click="router.push(`/release-records/${life.lifeId}`)">
+                  <button class="ghost-button" @click="router.push(buildLifeReleaseRecordsPath(life.lifeId))">
                     发布记录
                   </button>
-                  <button class="secondary-button" @click="router.push(`/lives/${life.lifeId}/availability`)">
+                  <button class="secondary-button" @click="router.push(buildLifeAvailabilityPath(life.lifeId))">
                     上下线
                   </button>
                 </div>

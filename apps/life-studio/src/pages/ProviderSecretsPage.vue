@@ -385,8 +385,10 @@ function formatTime(value: null | string | undefined) {
 
 function getProfileMonogram(label: string) {
   const words = label.trim().split(/\s+/).filter(Boolean)
-  if (words.length >= 2)
-    return `${words[0][0] ?? ''}${words[1][0] ?? ''}`.toUpperCase()
+  if (words.length >= 2) {
+    const [firstWord = '', secondWord = ''] = words
+    return `${firstWord[0] ?? ''}${secondWord[0] ?? ''}`.toUpperCase()
+  }
 
   return label.replace(/[^a-zA-Z0-9\u4e00-\u9fa5]/g, '').slice(0, 2).toUpperCase() || 'PF'
 }
@@ -795,164 +797,166 @@ onMounted(() => {
                 </button>
               </header>
 
-              <div class="field-grid">
-                <label class="field-group">
-                  <span>档案名称</span>
-                  <input v-model="form.label" class="text-input" placeholder="例如 OpenAI 主模型凭据">
-                </label>
-                <label class="field-group">
-                  <span>Provider 类型</span>
-                  <select v-model="form.profileType" class="text-input" @change="applyCurrentTemplate">
-                    <option v-for="option in PROFILE_TYPE_OPTIONS" :key="option.value" :value="option.value">
-                      {{ option.label }}
-                    </option>
-                  </select>
-                  <p class="field-hint">
-                    {{ PROFILE_TYPE_OPTIONS.find(option => option.value === form.profileType)?.description }}
-                  </p>
-                </label>
-                <label class="field-group field-span">
-                  <span>摘要</span>
-                  <input v-model="form.summary" class="text-input" placeholder="说明这份档案服务哪条正式链路、适合什么用途">
-                </label>
-              </div>
-
-              <div class="editor-toolbar">
-                <div class="segmented-control">
-                  <button
-                    :class="['segment-button', { active: form.editorMode === 'guided' }]"
-                    type="button"
-                    @click="switchEditorMode('guided')"
-                  >
-                    结构化表单
-                  </button>
-                  <button
-                    :class="['segment-button', { active: form.editorMode === 'json' }]"
-                    type="button"
-                    @click="switchEditorMode('json')"
-                  >
-                    高级 JSON
-                  </button>
+              <div class="provider-drawer-body">
+                <div class="field-grid">
+                  <label class="field-group">
+                    <span>档案名称</span>
+                    <input v-model="form.label" class="text-input" placeholder="例如 OpenAI 主模型凭据">
+                  </label>
+                  <label class="field-group">
+                    <span>Provider 类型</span>
+                    <select v-model="form.profileType" class="text-input" @change="applyCurrentTemplate">
+                      <option v-for="option in PROFILE_TYPE_OPTIONS" :key="option.value" :value="option.value">
+                        {{ option.label }}
+                      </option>
+                    </select>
+                    <p class="field-hint">
+                      {{ PROFILE_TYPE_OPTIONS.find(option => option.value === form.profileType)?.description }}
+                    </p>
+                  </label>
+                  <label class="field-group field-span">
+                    <span>摘要</span>
+                    <input v-model="form.summary" class="text-input" placeholder="说明这份档案服务哪条正式链路、适合什么用途">
+                  </label>
                 </div>
 
-                <div class="action-row">
-                  <button class="ghost-button" type="button" @click="applyCurrentTemplate">
-                    套用当前模板
-                  </button>
-                  <button
-                    v-if="form.editorMode === 'json'"
-                    class="ghost-button"
-                    type="button"
-                    @click="formatJsonEditor"
-                  >
-                    格式化 JSON
-                  </button>
-                </div>
-              </div>
-
-              <template v-if="form.editorMode === 'guided'">
-                <section class="provider-subpanel">
-                  <header class="provider-subpanel-header">
-                    <div>
-                      <h3>推荐字段</h3>
-                      <p>敏感字段默认不回显明文；若当前已有托管值，留空即可延用。</p>
-                    </div>
-                  </header>
-
-                  <div class="field-grid">
-                    <label v-for="entry in presetEntries" :key="entry.id" class="field-group">
-                      <span>{{ entry.label }}</span>
-                      <input
-                        v-model="entry.value"
-                        :placeholder="isSecretEntry(entry) && entry.existingMaskedValue ? '留空则沿用线上托管配置' : entry.placeholder"
-                        :type="isSecretEntry(entry) ? 'password' : 'text'"
-                        class="text-input"
-                      >
-                      <p class="field-hint">{{ entry.description }}</p>
-                      <p v-if="entry.existingMaskedValue" class="field-hint accent">
-                        当前托管值：{{ entry.existingMaskedValue }}
-                      </p>
-                    </label>
-                  </div>
-                </section>
-
-                <section class="provider-subpanel">
-                  <header class="provider-subpanel-header">
-                    <div>
-                      <h3>附加字段</h3>
-                      <p>用于补充少量厂商特有字段，适合不想改 Schema 时的轻量扩展。</p>
-                    </div>
-                    <button class="secondary-button" type="button" @click="addCustomEntry">
-                      添加字段
+                <div class="editor-toolbar">
+                  <div class="segmented-control">
+                    <button
+                      :class="['segment-button', { active: form.editorMode === 'guided' }]"
+                      type="button"
+                      @click="switchEditorMode('guided')"
+                    >
+                      结构化表单
                     </button>
-                  </header>
+                    <button
+                      :class="['segment-button', { active: form.editorMode === 'json' }]"
+                      type="button"
+                      @click="switchEditorMode('json')"
+                    >
+                      高级 JSON
+                    </button>
+                  </div>
 
-                  <div v-if="customEntries.length > 0" class="custom-entry-list">
-                    <article v-for="entry in customEntries" :key="entry.id" class="custom-entry-card">
-                      <div class="custom-entry-grid">
-                        <label class="field-group">
-                          <span>字段名</span>
-                          <input v-model="entry.key" class="text-input" placeholder="例如 deploymentId">
-                        </label>
-                        <label class="field-group">
-                          <span>字段值</span>
-                          <input
-                            v-model="entry.value"
-                            :placeholder="isSecretEntry(entry) && entry.existingMaskedValue ? '留空则沿用线上托管配置' : entry.placeholder"
-                            :type="isSecretEntry(entry) ? 'password' : 'text'"
-                            class="text-input"
-                          >
-                        </label>
+                  <div class="action-row">
+                    <button class="ghost-button" type="button" @click="applyCurrentTemplate">
+                      套用当前模板
+                    </button>
+                    <button
+                      v-if="form.editorMode === 'json'"
+                      class="ghost-button"
+                      type="button"
+                      @click="formatJsonEditor"
+                    >
+                      格式化 JSON
+                    </button>
+                  </div>
+                </div>
+
+                <template v-if="form.editorMode === 'guided'">
+                  <section class="provider-subpanel">
+                    <header class="provider-subpanel-header">
+                      <div>
+                        <h3>推荐字段</h3>
+                        <p>敏感字段默认不回显明文；若当前已有托管值，留空即可延用。</p>
                       </div>
-                      <div class="custom-entry-footer">
-                        <label class="check-row compact">
-                          <input v-model="entry.secret" type="checkbox">
-                          <span>按敏感字段处理</span>
-                        </label>
-                        <span v-if="!entry.secret && isSecretConfigKey(entry.key)" class="muted-text">字段名已自动识别为敏感字段</span>
-                        <span v-if="entry.existingMaskedValue" class="muted-text">当前托管值：{{ entry.existingMaskedValue }}</span>
-                        <button class="ghost-button" type="button" @click="removeCustomEntry(entry.id)">
-                          删除
-                        </button>
+                    </header>
+
+                    <div class="field-grid">
+                      <label v-for="entry in presetEntries" :key="entry.id" class="field-group">
+                        <span>{{ entry.label }}</span>
+                        <input
+                          v-model="entry.value"
+                          :placeholder="isSecretEntry(entry) && entry.existingMaskedValue ? '留空则沿用线上托管配置' : entry.placeholder"
+                          :type="isSecretEntry(entry) ? 'password' : 'text'"
+                          class="text-input"
+                        >
+                        <p class="field-hint">{{ entry.description }}</p>
+                        <p v-if="entry.existingMaskedValue" class="field-hint accent">
+                          当前托管值：{{ entry.existingMaskedValue }}
+                        </p>
+                      </label>
+                    </div>
+                  </section>
+
+                  <section class="provider-subpanel">
+                    <header class="provider-subpanel-header">
+                      <div>
+                        <h3>附加字段</h3>
+                        <p>用于补充少量厂商特有字段，适合不想改 Schema 时的轻量扩展。</p>
                       </div>
-                    </article>
-                  </div>
-                  <div v-else class="empty-state compact-empty">
-                    当前没有附加字段，常见配置已经可以直接在上方表单维护。
-                  </div>
-                </section>
+                      <button class="secondary-button" type="button" @click="addCustomEntry">
+                        添加字段
+                      </button>
+                    </header>
 
-                <section class="provider-subpanel">
-                  <header class="provider-subpanel-header">
-                    <div>
-                      <h3>生成后的 JSON 预览</h3>
-                      <p>这里展示最终会写入加密存储的 JSON 对象；留空但已有托管值的敏感字段不会出现在预览中。</p>
+                    <div v-if="customEntries.length > 0" class="custom-entry-list">
+                      <article v-for="entry in customEntries" :key="entry.id" class="custom-entry-card">
+                        <div class="custom-entry-grid">
+                          <label class="field-group">
+                            <span>字段名</span>
+                            <input v-model="entry.key" class="text-input" placeholder="例如 deploymentId">
+                          </label>
+                          <label class="field-group">
+                            <span>字段值</span>
+                            <input
+                              v-model="entry.value"
+                              :placeholder="isSecretEntry(entry) && entry.existingMaskedValue ? '留空则沿用线上托管配置' : entry.placeholder"
+                              :type="isSecretEntry(entry) ? 'password' : 'text'"
+                              class="text-input"
+                            >
+                          </label>
+                        </div>
+                        <div class="custom-entry-footer">
+                          <label class="check-row compact">
+                            <input v-model="entry.secret" type="checkbox">
+                            <span>按敏感字段处理</span>
+                          </label>
+                          <span v-if="!entry.secret && isSecretConfigKey(entry.key)" class="muted-text">字段名已自动识别为敏感字段</span>
+                          <span v-if="entry.existingMaskedValue" class="muted-text">当前托管值：{{ entry.existingMaskedValue }}</span>
+                          <button class="ghost-button" type="button" @click="removeCustomEntry(entry.id)">
+                            删除
+                          </button>
+                        </div>
+                      </article>
                     </div>
-                  </header>
-
-                  <pre class="code-block preview-code">{{ generatedConfigPreview }}</pre>
-                  <p v-if="preservedSecretKeys.length > 0" class="field-hint accent">
-                    本次会沿用的敏感字段：{{ preservedSecretKeys.join('、') }}
-                  </p>
-                </section>
-              </template>
-
-              <template v-else>
-                <section class="provider-subpanel json-subpanel">
-                  <header class="provider-subpanel-header">
-                    <div>
-                      <h3>高级 JSON</h3>
-                      <p>适合少量复杂字段或临时实验。未写入 JSON 的敏感字段会继续沿用当前托管值。</p>
+                    <div v-else class="empty-state compact-empty">
+                      当前没有附加字段，常见配置已经可以直接在上方表单维护。
                     </div>
-                  </header>
+                  </section>
 
-                  <div class="json-editor-frame">
-                    <textarea v-model="form.configJson" class="text-input json-editor" rows="16" />
-                  </div>
-                  <p class="field-hint">当前模板示例：</p>
-                  <pre class="code-block preview-code">{{ currentTemplate.sampleJson }}</pre>
-                </section>
-              </template>
+                  <section class="provider-subpanel">
+                    <header class="provider-subpanel-header">
+                      <div>
+                        <h3>生成后的 JSON 预览</h3>
+                        <p>这里展示最终会写入加密存储的 JSON 对象；留空但已有托管值的敏感字段不会出现在预览中。</p>
+                      </div>
+                    </header>
+
+                    <pre class="code-block preview-code">{{ generatedConfigPreview }}</pre>
+                    <p v-if="preservedSecretKeys.length > 0" class="field-hint accent">
+                      本次会沿用的敏感字段：{{ preservedSecretKeys.join('、') }}
+                    </p>
+                  </section>
+                </template>
+
+                <template v-else>
+                  <section class="provider-subpanel json-subpanel">
+                    <header class="provider-subpanel-header">
+                      <div>
+                        <h3>高级 JSON</h3>
+                        <p>适合少量复杂字段或临时实验。未写入 JSON 的敏感字段会继续沿用当前托管值。</p>
+                      </div>
+                    </header>
+
+                    <div class="json-editor-frame">
+                      <textarea v-model="form.configJson" class="text-input json-editor" rows="16" />
+                    </div>
+                    <p class="field-hint">当前模板示例：</p>
+                    <pre class="code-block preview-code">{{ currentTemplate.sampleJson }}</pre>
+                  </section>
+                </template>
+              </div>
 
               <div class="action-row drawer-actions">
                 <button class="primary-button" :disabled="isSubmitting" @click="submitProfile">
@@ -976,8 +980,11 @@ onMounted(() => {
 <style scoped>
 .provider-page {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 24px;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .provider-hero {
@@ -1015,6 +1022,12 @@ onMounted(() => {
   margin: 10px 0 0;
 }
 
+.provider-hero-copy p,
+.provider-drawer-header p,
+.provider-subpanel-header p {
+  display: none;
+}
+
 .provider-metrics {
   display: flex;
   flex-wrap: wrap;
@@ -1027,8 +1040,9 @@ onMounted(() => {
   border-radius: 22px;
   display: flex;
   flex-direction: column;
-  min-width: 104px;
-  padding: 16px;
+  gap: 4px;
+  min-width: 98px;
+  padding: 12px 14px;
 }
 
 .metric-chip span {
@@ -1041,9 +1055,9 @@ onMounted(() => {
 
 .metric-chip strong {
   color: var(--studio-text);
-  font-size: 1.3rem;
+  font-size: 1.22rem;
   font-weight: 660;
-  margin-top: 8px;
+  margin-top: 2px;
 }
 
 .provider-hero-actions {
@@ -1105,7 +1119,10 @@ onMounted(() => {
 }
 
 .provider-grid-shell {
+  flex: 1;
   min-height: 240px;
+  overflow: auto;
+  padding-right: 0.15rem;
 }
 
 .provider-grid {
@@ -1221,7 +1238,8 @@ onMounted(() => {
   flex-direction: column;
   gap: 18px;
   height: 100%;
-  overflow: auto;
+  max-height: 100svh;
+  overflow: hidden;
   padding: 28px 28px 36px;
 }
 
@@ -1230,6 +1248,16 @@ onMounted(() => {
   display: flex;
   gap: 16px;
   justify-content: space-between;
+}
+
+.provider-drawer-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 0.2rem;
 }
 
 .editor-toolbar {
@@ -1353,6 +1381,7 @@ onMounted(() => {
 }
 
 .drawer-actions {
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
   padding-top: 6px;
 }
 
@@ -1388,6 +1417,12 @@ onMounted(() => {
 
   .custom-entry-grid {
     grid-template-columns: 1fr;
+  }
+
+  .provider-page,
+  .provider-grid-shell {
+    min-height: auto;
+    overflow: visible;
   }
 }
 </style>

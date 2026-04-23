@@ -7,12 +7,14 @@ import {
   getStudioVoiceAssetPackageSourceLabel,
   getStudioVoicePackSourceLabel,
 } from '@/display'
+import { buildLifeDetailPath, resolveLifeIdFromRouteParam } from '@/life-route'
 import { studioClient } from '@/runtime'
 import StudioShell from '@/StudioShell.vue'
 
 const route = useRoute()
 const router = useRouter()
-const lifeId = computed(() => route.params.lifeId as string)
+const lifeRef = computed(() => route.params.lifeRef as string)
+const lifeId = computed(() => resolveLifeIdFromRouteParam(lifeRef.value))
 
 const errorMessage = ref('')
 const isLoading = ref(true)
@@ -108,7 +110,7 @@ onMounted(() => {
           </div>
 
           <div class="action-row">
-            <button class="ghost-button" @click="router.push(`/lives/${workspace.lifeId}`)">
+            <button class="ghost-button" @click="router.push(buildLifeDetailPath(workspace.lifeId))">
               返回生命详情
             </button>
           </div>

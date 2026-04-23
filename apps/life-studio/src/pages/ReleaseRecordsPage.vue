@@ -3,12 +3,18 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { getStudioLifeLabel } from '@/display'
+import {
+  buildLifeRollbackExecutePath,
+  buildLifeRollbackRecordsPath,
+  resolveLifeIdFromRouteParam,
+} from '@/life-route'
 import { studioClient } from '@/runtime'
 import StudioShell from '@/StudioShell.vue'
 
 const route = useRoute()
 const router = useRouter()
-const lifeId = computed(() => route.params.lifeId as string)
+const lifeRef = computed(() => route.params.lifeRef as string)
+const lifeId = computed(() => resolveLifeIdFromRouteParam(lifeRef.value))
 
 const errorMessage = ref('')
 const isLoading = ref(true)
@@ -63,10 +69,10 @@ onMounted(() => {
           </div>
           <pre class="code-block">{{ record.diffJson }}</pre>
           <div class="action-row">
-            <button class="ghost-button" @click="router.push(`/rollback-execute/${record.lifeId}/${record.releaseId}`)">
+            <button class="ghost-button" @click="router.push(buildLifeRollbackExecutePath(record.lifeId, record.releaseId))">
               执行回滚
             </button>
-            <button class="ghost-button" @click="router.push(`/rollback-records/${record.lifeId}`)">
+            <button class="ghost-button" @click="router.push(buildLifeRollbackRecordsPath(record.lifeId))">
               查看回滚记录
             </button>
           </div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { getStudioRoleLabel } from '@/display'
@@ -12,100 +12,43 @@ defineProps<{
 
 const route = useRoute()
 const router = useRouter()
+const isAccountMenuOpen = ref(false)
+const accountMenuRef = ref<HTMLElement | null>(null)
 
-const navigationSections = computed(() => [
+const navigationSections = [
   {
+    hint: '入口与全局态势',
     items: [
       { label: '控制台', path: '/dashboard' },
+    ],
+    title: '总览',
+  },
+  {
+    hint: '生命与关系运营',
+    items: [
       { label: '生命管理', path: '/lives' },
-      { label: '配置中台', path: '/config-center' },
       { label: '共享记忆', path: '/shared-memories' },
       { label: '用户关系', path: '/relations' },
       { label: '会话与主动消息', path: '/sessions' },
+    ],
+    title: '生命工作台',
+  },
+  {
+    hint: '配置、能力与上线动作',
+    items: [
+      { label: '配置中台', path: '/config-center' },
       { label: '发布中心', path: '/publish-center' },
+    ],
+    title: '配置与发布',
+  },
+  {
+    hint: '高风险动作留痕',
+    items: [
       { label: '审计中心', path: '/audit-center' },
     ],
-    title: '后台模块',
+    title: '安全与审计',
   },
-])
-
-const currentSectionLabel = computed(() => {
-  const current = route.path
-  if (current.startsWith('/lives'))
-    return '生命管理'
-  if (current.startsWith('/config-center'))
-    return '配置中台'
-  if (current.startsWith('/shared-memories'))
-    return '共享记忆'
-  if (current.startsWith('/relations'))
-    return '用户关系'
-  if (current.startsWith('/sessions') || current.startsWith('/preview'))
-    return '会话与主动消息'
-  if (current.startsWith('/publish-center') || current.startsWith('/release-records') || current.startsWith('/rollback'))
-    return '发布中心'
-  if (current.startsWith('/audit-center'))
-    return '审计中心'
-
-  return '控制台'
-})
-
-const currentLifeLabel = computed(() => {
-  if (!route.path.startsWith('/lives/') && !route.path.startsWith('/preview/') && !route.path.startsWith('/release-records/') && !route.path.startsWith('/rollback'))
-    return ''
-
-  const rawLifeId = typeof route.params.lifeId === 'string'
-    ? route.params.lifeId
-    : studioState.currentLifeId
-  if (!rawLifeId)
-    return ''
-
-  const matched = studioState.lives.find(item => item.lifeId === rawLifeId)
-  return matched?.displayName ?? rawLifeId
-})
-
-const breadcrumbs = computed(() => {
-  const crumbs = ['控制台']
-
-  if (route.path === '/dashboard')
-    return crumbs
-
-  crumbs.push(currentSectionLabel.value)
-
-  if (route.path === '/lives')
-    return crumbs
-
-  if (route.path === '/lives/new')
-    return [...crumbs, '创建生命']
-
-  if (route.path.startsWith('/lives/') && currentLifeLabel.value) {
-    if (route.path.endsWith('/availability'))
-      return [...crumbs, `${currentLifeLabel.value} - 上下线管理`]
-    if (route.path.endsWith('/voice-assets'))
-      return [...crumbs, `${currentLifeLabel.value} - 语音资产`]
-
-    return [...crumbs, `生命详情 - ${currentLifeLabel.value}`]
-  }
-
-  if (route.path.startsWith('/preview/') && currentLifeLabel.value)
-    return [...crumbs, `真实预览 - ${currentLifeLabel.value}`]
-
-  if (route.path.startsWith('/release-records/') && currentLifeLabel.value)
-    return [...crumbs, `发布记录 - ${currentLifeLabel.value}`]
-
-  if (route.path.startsWith('/rollback-records/') && currentLifeLabel.value)
-    return [...crumbs, `回滚记录 - ${currentLifeLabel.value}`]
-
-  if (route.path.startsWith('/rollback-execute/') && currentLifeLabel.value)
-    return [...crumbs, `执行回滚 - ${currentLifeLabel.value}`]
-
-  if (route.path.startsWith('/relations/') && route.params.relationId)
-    return [...crumbs, `关系详情 - ${route.params.relationId}`]
-
-  if (route.path.startsWith('/shared-memories/') && route.params.memoryId)
-    return [...crumbs, `共享记忆详情 - ${route.params.memoryId}`]
-
-  return crumbs
-})
+]
 
 function isActive(path: string) {
   if (path === '/dashboard')
@@ -114,10 +57,38 @@ function isActive(path: string) {
   return route.path.startsWith(path)
 }
 
+function closeAccountMenu() {
+  isAccountMenuOpen.value = false
+}
+
+function toggleAccountMenu() {
+  isAccountMenuOpen.value = !isAccountMenuOpen.value
+}
+
+function handleDocumentClick(event: MouseEvent) {
+  const menuRoot = accountMenuRef.value
+  const target = event.target
+
+  if (!menuRoot || !(target instanceof Node))
+    return
+
+  if (!menuRoot.contains(target))
+    closeAccountMenu()
+}
+
 async function handleLogout() {
+  closeAccountMenu()
   await logoutStudio()
   await router.push('/')
 }
+
+onMounted(() => {
+  document.addEventListener('click', handleDocumentClick)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('click', handleDocumentClick)
+})
 </script>
 
 <template>
@@ -138,9 +109,14 @@ async function handleLogout() {
       </div>
 
       <nav class="sidebar-nav">
-        <div v-for="section in navigationSections" :key="section.title">
-          <div class="nav-section-title">
-            {{ section.title }}
+        <div v-for="section in navigationSections" :key="section.title" class="nav-group">
+          <div class="nav-group-head">
+            <p class="nav-section-title">
+              {{ section.title }}
+            </p>
+            <p class="nav-section-hint">
+              {{ section.hint }}
+            </p>
           </div>
           <div class="nav-section">
             <button
@@ -156,65 +132,41 @@ async function handleLogout() {
         </div>
       </nav>
 
-      <div class="sidebar-footer">
-        <div class="admin-avatar">
-          A
-        </div>
-        <div>
-          <p class="sidebar-footer-name">
-            {{ studioState.account?.displayName ?? '后台管理员' }}
-          </p>
-          <p class="sidebar-footer-role">
-            {{ getStudioRoleLabel('platform-admin') }}
-          </p>
-        </div>
+      <div ref="accountMenuRef" class="sidebar-account-slot">
+        <button class="sidebar-footer sidebar-account-button" type="button" @click.stop="toggleAccountMenu">
+          <div class="admin-avatar">
+            A
+          </div>
+          <div class="sidebar-account-copy">
+            <p class="sidebar-footer-name">
+              {{ studioState.account?.displayName ?? '后台管理员' }}
+            </p>
+            <p class="sidebar-footer-role">
+              {{ studioState.account?.username ?? 'admin' }} / {{ getStudioRoleLabel('platform-admin') }}
+            </p>
+          </div>
+          <span :class="['sidebar-account-caret', { open: isAccountMenuOpen }]" />
+        </button>
+
+        <transition name="sidebar-menu-fade">
+          <div v-if="isAccountMenuOpen" class="sidebar-account-menu">
+            <div class="sidebar-account-menu-header">
+              <p class="sidebar-account-menu-title">{{ studioState.account?.displayName ?? '后台管理员' }}</p>
+              <p class="sidebar-account-menu-meta">{{ studioState.account?.username ?? 'admin' }} / {{ getStudioRoleLabel('platform-admin') }}</p>
+            </div>
+            <button class="sidebar-account-menu-item danger" type="button" @click="handleLogout">
+              退出账号
+            </button>
+          </div>
+        </transition>
       </div>
     </aside>
 
     <section class="studio-main">
-      <header class="studio-topbar">
-        <div class="topbar-breadcrumbs">
-          <p class="topbar-overline">
-            Digital Life Capsule
-          </p>
-          <p class="topbar-path">
-            <template v-for="(crumb, index) in breadcrumbs" :key="`${crumb}-${index}`">
-              <span>{{ crumb }}</span>
-              <span v-if="index < breadcrumbs.length - 1" class="topbar-divider">/</span>
-            </template>
-          </p>
-        </div>
-        <div class="header-actions">
-          <button class="icon-button" type="button" aria-label="全局通知">
-            <span class="icon-bell">◌</span>
-            <span class="icon-dot" />
-          </button>
-          <button class="secondary-button" @click="router.push('/lives/new')">
-            快速新建
-          </button>
-          <div class="admin-chip">
-            {{ studioState.account?.username ?? 'admin' }} / {{ getStudioRoleLabel('platform-admin') }}
-          </div>
-          <button class="ghost-button" @click="handleLogout">
-            退出后台
-          </button>
-        </div>
-      </header>
-
       <section class="studio-shell">
-        <header class="studio-header">
-          <div>
-            <p class="eyebrow">
-              正式后台工作流
-            </p>
-            <h1>{{ title }}</h1>
-            <p class="lead">
-              {{ description }}
-            </p>
-          </div>
-        </header>
-
-        <slot />
+        <div class="studio-page-root">
+          <slot />
+        </div>
       </section>
     </section>
   </main>

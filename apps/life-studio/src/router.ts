@@ -8,6 +8,7 @@ import DashboardPage from './pages/DashboardPage.vue'
 import GovernanceProfilesPage from './pages/GovernanceProfilesPage.vue'
 import LifeAvailabilityPage from './pages/LifeAvailabilityPage.vue'
 import LifeDetailPage from './pages/LifeDetailPage.vue'
+import LifeObserverPage from './pages/LifeObserverPage.vue'
 import LifeVoiceAssetsPage from './pages/LifeVoiceAssetsPage.vue'
 import LivesListPage from './pages/LivesListPage.vue'
 import LoginPage from './pages/LoginPage.vue'
@@ -24,6 +25,7 @@ import SessionsPage from './pages/SessionsPage.vue'
 import SharedMemoriesPage from './pages/SharedMemoriesPage.vue'
 import SharedMemoryDetailPage from './pages/SharedMemoryDetailPage.vue'
 import VoiceProfilesPage from './pages/VoiceProfilesPage.vue'
+import { getCanonicalLifeRouteParam } from './life-route'
 import { restoreStudioSession, studioState } from './runtime'
 
 export const router = createRouter({
@@ -52,17 +54,22 @@ export const router = createRouter({
     {
       component: LifeDetailPage,
       meta: { requiresAuth: true },
-      path: '/lives/:lifeId',
+      path: '/lives/:lifeRef',
+    },
+    {
+      component: LifeObserverPage,
+      meta: { requiresAuth: true },
+      path: '/lives/:lifeRef/observer',
     },
     {
       component: LifeAvailabilityPage,
       meta: { requiresAuth: true },
-      path: '/lives/:lifeId/availability',
+      path: '/lives/:lifeRef/availability',
     },
     {
       component: LifeVoiceAssetsPage,
       meta: { requiresAuth: true },
-      path: '/lives/:lifeId/voice-assets',
+      path: '/lives/:lifeRef/voice-assets',
     },
     {
       component: ConfigCenterPage,
@@ -122,7 +129,7 @@ export const router = createRouter({
     {
       component: PreviewPage,
       meta: { requiresAuth: true },
-      path: '/preview/:lifeId',
+      path: '/preview/:lifeRef',
     },
     {
       component: PublishCenterPage,
@@ -132,17 +139,17 @@ export const router = createRouter({
     {
       component: ReleaseRecordsPage,
       meta: { requiresAuth: true },
-      path: '/release-records/:lifeId',
+      path: '/release-records/:lifeRef',
     },
     {
       component: RollbackRecordsPage,
       meta: { requiresAuth: true },
-      path: '/rollback-records/:lifeId',
+      path: '/rollback-records/:lifeRef',
     },
     {
       component: RollbackExecutePage,
       meta: { requiresAuth: true },
-      path: '/rollback-execute/:lifeId/:releaseId',
+      path: '/rollback-execute/:lifeRef/:releaseId',
     },
     {
       component: AuditCenterPage,
@@ -160,6 +167,31 @@ router.beforeEach(async (to) => {
 
   if (to.meta.unauthOnly && studioState.isAuthenticated)
     return '/dashboard'
+
+  const lifeRef = Array.isArray(to.params.lifeRef)
+    ? to.params.lifeRef[0]
+    : typeof to.params.lifeRef === 'string'
+      ? to.params.lifeRef
+      : ''
+
+  if (lifeRef) {
+    const canonicalLifeRef = getCanonicalLifeRouteParam(lifeRef)
+
+    if (canonicalLifeRef && canonicalLifeRef !== lifeRef) {
+      const segments = to.path.split('/')
+      const lifeRefIndex = segments.findIndex(segment => segment === lifeRef)
+
+      if (lifeRefIndex >= 0) {
+        segments[lifeRefIndex] = canonicalLifeRef
+        return {
+          hash: to.hash,
+          path: segments.join('/'),
+          query: to.query,
+          replace: true,
+        }
+      }
+    }
+  }
 
   return true
 })

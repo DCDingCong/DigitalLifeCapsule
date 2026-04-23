@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { getStudioLifeLabel, getStudioStatusLabel } from '@/display'
+import { buildLifeDetailPath } from '@/life-route'
 import { studioClient } from '@/runtime'
 import StudioShell from '@/StudioShell.vue'
 
@@ -77,7 +78,7 @@ onMounted(() => {
             <button class="ghost-button" @click="router.push('/shared-memories')">
               返回列表
             </button>
-            <button class="primary-button" @click="router.push(`/lives/${memory.lifeId}`)">
+            <button class="primary-button" @click="router.push(buildLifeDetailPath(memory.lifeId))">
               返回生命详情
             </button>
           </div>

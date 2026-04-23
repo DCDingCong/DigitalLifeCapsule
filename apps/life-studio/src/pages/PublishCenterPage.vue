@@ -3,6 +3,11 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { getStudioLifeLabel, getStudioStatusLabel } from '@/display'
+import {
+  buildLifeDetailPath,
+  buildLifeReleaseRecordsPath,
+  buildLifeRollbackRecordsPath,
+} from '@/life-route'
 import { createStudioContext, studioClient } from '@/runtime'
 import StudioShell from '@/StudioShell.vue'
 
@@ -17,11 +22,9 @@ const isPublishing = ref(false)
 const workbench = ref<Awaited<ReturnType<typeof studioClient.getAdminWorkbench>> | null>(null)
 const workspaceDetail = ref<Awaited<ReturnType<typeof studioClient.getAdminLifeWorkspace>> | null>(null)
 const selectedLifeId = ref('')
-const publishConfirmText = ref('')
 const bundle = ref<Awaited<ReturnType<typeof studioClient.generateReleaseBundle>> | null>(null)
 
 const currentLife = computed(() => workbench.value?.lives.find(item => item.lifeId === selectedLifeId.value) ?? null)
-const publishCheckCode = computed(() => selectedLifeId.value ? selectedLifeId.value.slice(-4).toUpperCase() : '')
 
 const validationItems = computed(() => {
   const detail = workspaceDetail.value
@@ -52,9 +55,6 @@ const publishBlockedReason = computed(() => {
 
   if (!bundle.value)
     return '先生成待发布包，才能进入正式发布。'
-
-  if (publishConfirmText.value.trim().toUpperCase() !== publishCheckCode.value)
-    return `请输入校验码 ${publishCheckCode.value} 以确认正式发布。`
 
   return ''
 })
@@ -102,6 +102,24 @@ const diffColumns = computed(() => {
     next: buildDiffLines(nextText, previousText, 'add'),
     previous: buildDiffLines(previousText, nextText, 'remove'),
   }
+})
+
+const diffSummaryCards = computed(() => {
+  if (!bundle.value)
+    return []
+
+  return [
+    {
+      description: currentLife.value?.summary || '当前线上版本会作为本次差异对比的基线。',
+      label: '线上版本',
+      value: currentLife.value?.lastPublishedAt ? '已有发布记录' : '首次发布',
+    },
+    {
+      description: bundle.value.bundle.lifeId,
+      label: '待发布包',
+      value: bundle.value.bundle.summary,
+    },
+  ]
 })
 
 async function loadSelectedWorkspace() {
@@ -180,7 +198,7 @@ async function publishBundle() {
       reason: '从发布中心执行生命整包发布。',
     })
     await loadWorkbench()
-    await router.push(`/release-records/${selectedLifeId.value}`)
+    await router.push(buildLifeReleaseRecordsPath(selectedLifeId.value))
   }
   catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '生命整包发布失败。'
@@ -192,7 +210,6 @@ async function publishBundle() {
 
 watch(selectedLifeId, async () => {
   bundle.value = null
-  publishConfirmText.value = ''
   await loadSelectedWorkspace()
 })
 
@@ -246,7 +263,7 @@ onMounted(async () => {
             <button class="secondary-button" :disabled="isGenerating || !selectedLifeId" @click="generateBundle">
               {{ isGenerating ? '生成中...' : '生成待发布包' }}
             </button>
-            <button class="ghost-button" :disabled="!selectedLifeId" @click="router.push(`/lives/${selectedLifeId}`)">
+            <button class="ghost-button" :disabled="!selectedLifeId" @click="router.push(buildLifeDetailPath(selectedLifeId))">
               返回生命详情
             </button>
           </div>
@@ -274,7 +291,7 @@ onMounted(async () => {
           <div class="guard-summary">
             <p class="guard-summary-title">当前草稿检查</p>
             <p class="guard-summary-copy">
-              {{ publishBlockedReason || '校验通过，可以进入正式发布确认。' }}
+              {{ publishBlockedReason || '校验通过，已经可以直接执行正式发布。' }}
             </p>
             <p v-if="workspaceDetail" class="guard-summary-copy subtle">
               共享记忆摘要：{{ workspaceDetail.sharedMemorySummary || '未填写' }}；
@@ -291,51 +308,55 @@ onMounted(async () => {
             <h2>差异对比</h2>
             <p class="publish-copy">左侧是线上版本，右侧是待发布包。新增与删除内容会以不同的浅色背景标记。</p>
           </div>
-          <div class="publish-card-actions">
-            <button v-if="bundle" class="ghost-button" @click="router.push(`/release-records/${bundle.bundle.lifeId}`)">
-              发布记录
-            </button>
-            <button v-if="bundle" class="ghost-button" @click="router.push(`/rollback-records/${bundle.bundle.lifeId}`)">
-              回滚记录
-            </button>
-          </div>
         </header>
 
         <div v-if="!bundle" class="empty-state diff-empty">
           先生成待发布包，差异对比才会出现在这里。
         </div>
 
-        <div v-else class="diff-shell">
-          <article class="diff-pane">
-            <header class="diff-pane-header">
-              <span>线上版本</span>
-              <strong>{{ currentLife?.lastPublishedAt ? '已有发布记录' : '首次发布' }}</strong>
-            </header>
-            <pre class="diff-code"><code><span v-for="line in diffColumns.previous" :key="`prev-${line.index}`" :class="['diff-line', line.tone]">{{ line.text }}</span></code></pre>
-          </article>
+        <div v-else class="diff-stage">
+          <div class="diff-summary-grid">
+            <article v-for="card in diffSummaryCards" :key="card.label" class="diff-summary-card">
+              <span>{{ card.label }}</span>
+              <strong>{{ card.value }}</strong>
+              <p>{{ card.description }}</p>
+            </article>
+          </div>
 
-          <article class="diff-pane">
-            <header class="diff-pane-header active">
-              <span>待发布包</span>
-              <strong>{{ bundle.bundle.summary }}</strong>
-            </header>
-            <pre class="diff-code"><code><span v-for="line in diffColumns.next" :key="`next-${line.index}`" :class="['diff-line', line.tone]">{{ line.text }}</span></code></pre>
-          </article>
+          <div class="diff-shell">
+            <article class="diff-pane">
+              <header class="diff-pane-header">
+                <span>线上版本</span>
+                <strong>{{ currentLife?.lastPublishedAt ? '已有发布记录' : '首次发布' }}</strong>
+              </header>
+              <pre class="diff-code"><code><span v-for="line in diffColumns.previous" :key="`prev-${line.index}`" :class="['diff-line', line.tone]">{{ line.text }}</span></code></pre>
+            </article>
+
+            <article class="diff-pane">
+              <header class="diff-pane-header active">
+                <span>待发布包</span>
+                <strong>{{ bundle.bundle.summary }}</strong>
+              </header>
+              <pre class="diff-code"><code><span v-for="line in diffColumns.next" :key="`next-${line.index}`" :class="['diff-line', line.tone]">{{ line.text }}</span></code></pre>
+            </article>
+          </div>
         </div>
       </section>
 
       <section class="panel-card publish-action-bar">
         <div class="publish-action-copy">
-          <p class="publish-overline">Confirm</p>
-          <h2>正式发布确认</h2>
-          <p>请输入校验码 <strong>{{ publishCheckCode || '----' }}</strong> 后再执行正式发布。</p>
+          <p class="publish-overline">Step 4</p>
+          <h2>正式发布</h2>
+          <p>{{ publishBlockedReason || '已完成前置校验与差异确认，现在可以直接执行正式发布。' }}</p>
         </div>
 
         <div class="publish-action-controls">
-          <label class="field-group">
-            <span>校验码</span>
-            <input v-model="publishConfirmText" class="text-input publish-code-input" placeholder="输入校验码" />
-          </label>
+          <button v-if="bundle" class="ghost-button" @click="router.push(buildLifeReleaseRecordsPath(bundle.bundle.lifeId))">
+            发布记录
+          </button>
+          <button v-if="bundle" class="ghost-button" @click="router.push(buildLifeRollbackRecordsPath(bundle.bundle.lifeId))">
+            回滚记录
+          </button>
           <button class="primary-button" :disabled="Boolean(publishBlockedReason) || isPublishing" @click="publishBundle">
             {{ isPublishing ? '发布中...' : '正式发布' }}
           </button>
@@ -350,12 +371,16 @@ onMounted(async () => {
 <style scoped>
 .publish-page {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 24px;
+  min-height: 0;
+  overflow: visible;
 }
 
 .publish-top-grid {
   display: grid;
+  flex: 0 0 auto;
   gap: 24px;
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
 }
@@ -365,6 +390,15 @@ onMounted(async () => {
 .publish-diff-card,
 .publish-action-bar {
   padding: 28px;
+}
+
+.publish-diff-card {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  flex: 1;
+  min-height: 0;
+  overflow: visible;
 }
 
 .publish-card-header {
@@ -518,27 +552,77 @@ onMounted(async () => {
   min-height: 280px;
 }
 
-.diff-shell {
+.diff-stage {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 0;
+}
+
+.diff-summary-grid {
   display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.diff-summary-card {
+  background: rgba(255, 255, 255, 0.48);
+  border: 1px solid rgba(255, 255, 255, 0.76);
+  border-radius: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px;
+}
+
+.diff-summary-card span {
+  color: var(--studio-text-faint);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.diff-summary-card strong {
+  color: var(--studio-text);
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.diff-summary-card p {
+  color: var(--studio-text-soft);
+  line-height: 1.65;
+  margin: 0;
+}
+
+.diff-shell {
+  align-items: stretch;
+  display: grid;
+  flex: 1;
   gap: 18px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-height: 0;
 }
 
 .diff-pane {
   background: rgba(255, 255, 255, 0.46);
   border: 1px solid rgba(255, 255, 255, 0.76);
   border-radius: 26px;
-  min-height: 560px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   overflow: hidden;
 }
 
 .diff-pane-header {
-  align-items: center;
+  align-items: flex-start;
   background: rgba(255, 255, 255, 0.52);
   border-bottom: 1px solid rgba(255, 255, 255, 0.7);
   color: var(--studio-text);
   display: flex;
-  justify-content: space-between;
+  flex-direction: column;
+  gap: 8px;
   padding: 16px 18px;
 }
 
@@ -546,11 +630,28 @@ onMounted(async () => {
   background: linear-gradient(135deg, rgba(79, 70, 229, 0.1), rgba(59, 130, 246, 0.08));
 }
 
+.diff-pane-header span {
+  color: var(--studio-text-faint);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.diff-pane-header strong {
+  color: var(--studio-text);
+  font-size: 0.98rem;
+  line-height: 1.55;
+}
+
 .diff-code {
+  background: rgba(248, 250, 252, 0.72);
+  flex: 1;
   margin: 0;
-  max-height: 720px;
+  max-height: 520px;
+  min-height: 0;
   overflow: auto;
-  padding: 18px 0;
+  padding: 12px 0;
 }
 
 .diff-code code {
@@ -564,7 +665,8 @@ onMounted(async () => {
   font-size: 0.83rem;
   line-height: 1.65;
   padding: 0 18px;
-  white-space: pre;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .diff-line.add {
@@ -579,12 +681,9 @@ onMounted(async () => {
 
 .publish-action-bar {
   align-items: center;
-  bottom: 18px;
   display: flex;
   gap: 24px;
   justify-content: space-between;
-  position: sticky;
-  z-index: 12;
 }
 
 .publish-action-copy {
@@ -594,18 +693,16 @@ onMounted(async () => {
 }
 
 .publish-action-controls {
-  align-items: flex-end;
+  align-items: center;
   display: flex;
+  flex-wrap: wrap;
   gap: 14px;
-}
-
-.publish-code-input {
-  min-width: 220px;
-  text-transform: uppercase;
+  justify-content: flex-end;
 }
 
 @media (max-width: 1100px) {
   .publish-top-grid,
+  .diff-summary-grid,
   .diff-shell {
     grid-template-columns: 1fr;
   }
@@ -620,6 +717,15 @@ onMounted(async () => {
   .publish-action-controls {
     align-items: stretch;
     width: 100%;
+  }
+
+  .publish-page,
+  .publish-diff-card,
+  .diff-shell,
+  .diff-pane,
+  .diff-code {
+    min-height: auto;
+    overflow: visible;
   }
 }
 </style>

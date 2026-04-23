@@ -122,7 +122,8 @@ onMounted(() => {
     description="先看近期会话，再对主动消息记录做节奏判断和人工干预。"
     title="会话与消息"
   >
-    <section class="panel-card">
+    <div class="sessions-page">
+      <section class="panel-card">
       <header class="section-heading">
         <div>
           <h2>生命选择</h2>
@@ -138,7 +139,7 @@ onMounted(() => {
       </div>
     </section>
 
-    <div class="two-column-grid">
+    <div class="two-column-grid sessions-top-grid">
       <section class="panel-card">
         <header class="section-heading">
           <div>
@@ -192,7 +193,7 @@ onMounted(() => {
         <div v-if="isLoading" class="empty-state">
           正在加载主动消息观察…
         </div>
-        <div v-else class="preview-card">
+        <div v-else class="preview-card session-observer-card">
           <p class="item-title">
             当前生命：{{ workspace ? getStudioLifeLabel({ displayName: workspace.displayName, lifeId: workspace.lifeId }) : '未选择生命' }}
           </p>
@@ -209,7 +210,7 @@ onMounted(() => {
       </section>
     </div>
 
-    <section class="panel-card">
+    <section class="panel-card sessions-proactive-panel">
       <header class="section-heading">
         <div>
           <h2>主动消息记录</h2>
@@ -223,7 +224,7 @@ onMounted(() => {
       <div v-else-if="proactiveRecords.length === 0" class="empty-state">
         当前生命还没有可管理的主动消息记录。
       </div>
-      <div v-else class="two-column-grid">
+      <div v-else class="two-column-grid sessions-proactive-grid">
         <div class="table-shell">
           <table class="ops-table">
             <thead>
@@ -250,7 +251,7 @@ onMounted(() => {
           </table>
         </div>
 
-        <div class="preview-card">
+        <div class="preview-card session-proactive-editor">
           <p class="item-title">
             {{ selectedProactiveRecord ? `正在调整 ${selectedProactiveRecord.userId} 的主动消息节奏` : '请选择一条主动消息记录' }}
           </p>
@@ -286,8 +287,61 @@ onMounted(() => {
       </div>
     </section>
 
-    <p v-if="errorMessage" class="status-message danger">
-      {{ errorMessage }}
-    </p>
+      <p v-if="errorMessage" class="status-message danger">
+        {{ errorMessage }}
+      </p>
+    </div>
   </StudioShell>
 </template>
+
+<style scoped>
+.sessions-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 24px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sessions-top-grid {
+  flex: 0 0 34%;
+  min-height: 0;
+}
+
+.sessions-top-grid > .panel-card,
+.sessions-proactive-panel,
+.sessions-proactive-grid,
+.session-observer-card,
+.session-proactive-editor {
+  min-height: 0;
+}
+
+.sessions-top-grid > .panel-card,
+.sessions-proactive-panel {
+  overflow: hidden;
+}
+
+.sessions-proactive-panel {
+  flex: 1;
+}
+
+.sessions-proactive-grid,
+.session-observer-card,
+.session-proactive-editor {
+  overflow: auto;
+}
+
+@media (max-width: 1100px) {
+  .sessions-page,
+  .sessions-top-grid,
+  .sessions-top-grid > .panel-card,
+  .sessions-proactive-panel,
+  .sessions-proactive-grid,
+  .session-observer-card,
+  .session-proactive-editor {
+    min-height: auto;
+    overflow: visible;
+  }
+}
+</style>

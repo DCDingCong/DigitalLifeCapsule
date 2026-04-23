@@ -23,6 +23,7 @@ import {
   speechFormatOptions,
   speechProviderOptions,
 } from '@/life-form-options'
+import { buildLifeDetailPath } from '@/life-route'
 import { createStudioContext, studioClient, studioState } from '@/runtime'
 import StudioShell from '@/StudioShell.vue'
 
@@ -209,7 +210,7 @@ async function createLife() {
     }
     const response = await studioClient.createLifeWorkspace(request)
     studioState.currentLifeId = response.workspace.lifeId
-    await router.push(`/lives/${response.workspace.lifeId}`)
+    await router.push(buildLifeDetailPath(response.workspace.lifeId))
   }
   catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '创建生命失败。'
