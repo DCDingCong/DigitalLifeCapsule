@@ -49,6 +49,64 @@ const currentSectionLabel = computed(() => {
   return '控制台'
 })
 
+const currentLifeLabel = computed(() => {
+  if (!route.path.startsWith('/lives/') && !route.path.startsWith('/preview/') && !route.path.startsWith('/release-records/') && !route.path.startsWith('/rollback'))
+    return ''
+
+  const rawLifeId = typeof route.params.lifeId === 'string'
+    ? route.params.lifeId
+    : studioState.currentLifeId
+  if (!rawLifeId)
+    return ''
+
+  const matched = studioState.lives.find(item => item.lifeId === rawLifeId)
+  return matched?.displayName ?? rawLifeId
+})
+
+const breadcrumbs = computed(() => {
+  const crumbs = ['控制台']
+
+  if (route.path === '/dashboard')
+    return crumbs
+
+  crumbs.push(currentSectionLabel.value)
+
+  if (route.path === '/lives')
+    return crumbs
+
+  if (route.path === '/lives/new')
+    return [...crumbs, '创建生命']
+
+  if (route.path.startsWith('/lives/') && currentLifeLabel.value) {
+    if (route.path.endsWith('/availability'))
+      return [...crumbs, `${currentLifeLabel.value} - 上下线管理`]
+    if (route.path.endsWith('/voice-assets'))
+      return [...crumbs, `${currentLifeLabel.value} - 语音资产`]
+
+    return [...crumbs, `生命详情 - ${currentLifeLabel.value}`]
+  }
+
+  if (route.path.startsWith('/preview/') && currentLifeLabel.value)
+    return [...crumbs, `真实预览 - ${currentLifeLabel.value}`]
+
+  if (route.path.startsWith('/release-records/') && currentLifeLabel.value)
+    return [...crumbs, `发布记录 - ${currentLifeLabel.value}`]
+
+  if (route.path.startsWith('/rollback-records/') && currentLifeLabel.value)
+    return [...crumbs, `回滚记录 - ${currentLifeLabel.value}`]
+
+  if (route.path.startsWith('/rollback-execute/') && currentLifeLabel.value)
+    return [...crumbs, `执行回滚 - ${currentLifeLabel.value}`]
+
+  if (route.path.startsWith('/relations/') && route.params.relationId)
+    return [...crumbs, `关系详情 - ${route.params.relationId}`]
+
+  if (route.path.startsWith('/shared-memories/') && route.params.memoryId)
+    return [...crumbs, `共享记忆详情 - ${route.params.memoryId}`]
+
+  return crumbs
+})
+
 function isActive(path: string) {
   if (path === '/dashboard')
     return route.path === path
@@ -66,7 +124,9 @@ async function handleLogout() {
   <main class="studio-screen">
     <aside class="studio-sidebar">
       <div class="studio-brand">
-        <div class="brand-mark" />
+        <div class="brand-mark">
+          <div class="brand-mark-core" />
+        </div>
         <div>
           <p class="brand-name">
             Life Studio
@@ -89,6 +149,7 @@ async function handleLogout() {
               :class="['sidebar-link', { active: isActive(item.path) }]"
               @click="router.push(item.path)"
             >
+              <span class="sidebar-link-indicator" />
               <span class="sidebar-link-text">{{ item.label }}</span>
             </button>
           </div>
@@ -112,10 +173,25 @@ async function handleLogout() {
 
     <section class="studio-main">
       <header class="studio-topbar">
-        <p class="topbar-path">
-          Life Studio <span>/</span> {{ currentSectionLabel }}
-        </p>
+        <div class="topbar-breadcrumbs">
+          <p class="topbar-overline">
+            Digital Life Capsule
+          </p>
+          <p class="topbar-path">
+            <template v-for="(crumb, index) in breadcrumbs" :key="`${crumb}-${index}`">
+              <span>{{ crumb }}</span>
+              <span v-if="index < breadcrumbs.length - 1" class="topbar-divider">/</span>
+            </template>
+          </p>
+        </div>
         <div class="header-actions">
+          <button class="icon-button" type="button" aria-label="全局通知">
+            <span class="icon-bell">◌</span>
+            <span class="icon-dot" />
+          </button>
+          <button class="secondary-button" @click="router.push('/lives/new')">
+            快速新建
+          </button>
           <div class="admin-chip">
             {{ studioState.account?.username ?? 'admin' }} / {{ getStudioRoleLabel('platform-admin') }}
           </div>

@@ -41,6 +41,7 @@ const errorMessage = ref('')
 const noticeMessage = ref('')
 const isLoading = ref(true)
 const isSubmitting = ref(false)
+const isDrawerOpen = ref(false)
 const profiles = ref<Awaited<ReturnType<typeof studioClient.getProviderSecretProfiles>>>([])
 const editingProfileId = ref<string | null>(null)
 const editingMaskedConfig = ref<Record<string, string>>({})
@@ -59,17 +60,17 @@ const form = reactive({
 
 const PROFILE_TYPE_OPTIONS: Array<{ description: string, label: string, value: ProviderProfileType }> = [
   {
-    description: '适合模型调用通道，通常包含 API Key、Base URL 和组织信息。',
+    description: '模型调用通道，通常包括 API Key、Base URL 和组织标识。',
     label: '模型服务',
     value: 'model-provider',
   },
   {
-    description: '适合语音生成或语音识别通道，通常包含 API Key 和音频端点。',
+    description: '语音生成或语音识别通道，通常包括 API Key 和音频端点。',
     label: '语音服务',
     value: 'voice-provider',
   },
   {
-    description: '适合内部网关或代理层，通常包含网关密钥和网关地址。',
+    description: '内部网关或代理层，通常包括网关密钥与网关地址。',
     label: '网关服务',
     value: 'gateway-provider',
   },
@@ -88,26 +89,26 @@ const PROFILE_TEMPLATES: Record<ProviderProfileType, { helper: string, sampleJso
       },
       {
         defaultValue: 'https://gateway.example.internal',
-        description: '网关根地址，通常由平台统一分配。',
+        description: '统一网关根地址，通常由平台统一分配。',
         key: 'gatewayUrl',
         label: '网关地址',
         placeholder: 'https://gateway.example.internal',
         required: true,
       },
       {
-        description: '可选的租户、环境或空间标识。',
+        description: '可选的租户、环境或部署空间标识。',
         key: 'tenantId',
         label: '租户 / 环境标识',
         placeholder: '例如 prod-cn',
       },
     ],
-    helper: '网关档案更适合维护内部代理层或统一出口，不建议把生命直接绑到散落的外部 URL。',
-    sampleJson: '{\n  "gatewayKey": "gw-...\",\n  "gatewayUrl": "https://gateway.example.internal"\n}',
+    helper: '网关档案适合维护内部代理层或统一出口，不建议让生命直接依赖散落的外部 URL。',
+    sampleJson: '{\n  "gatewayKey": "gw-...",\n  "gatewayUrl": "https://gateway.example.internal"\n}',
   },
   'model-provider': {
     fields: [
       {
-        description: '模型服务的 API Key。编辑已有档案时，留空表示继续沿用当前已托管值。',
+        description: '模型服务的 API Key。编辑旧档案时留空会继续沿用当前托管值。',
         key: 'apiKey',
         label: 'API Key',
         placeholder: 'sk-...',
@@ -116,7 +117,7 @@ const PROFILE_TEMPLATES: Record<ProviderProfileType, { helper: string, sampleJso
       },
       {
         defaultValue: 'https://api.openai.com/v1',
-        description: '模型服务的根地址。OpenAI Compatible 通道通常填写到 `/v1`。',
+        description: '模型服务的根地址；OpenAI Compatible 通道通常填写到 /v1。',
         key: 'baseUrl',
         label: 'Base URL',
         placeholder: 'https://api.openai.com/v1',
@@ -135,13 +136,13 @@ const PROFILE_TEMPLATES: Record<ProviderProfileType, { helper: string, sampleJso
         placeholder: 'proj_...',
       },
     ],
-    helper: '推荐优先用结构化表单维护常见字段，再用附加字段补充少量厂商特有配置。',
-    sampleJson: '{\n  "apiKey": "sk-...\",\n  "baseUrl": "https://api.openai.com/v1"\n}',
+    helper: '优先用结构化表单维护常见字段，再用附加字段补充少量厂商特有配置。',
+    sampleJson: '{\n  "apiKey": "sk-...",\n  "baseUrl": "https://api.openai.com/v1"\n}',
   },
   'voice-provider': {
     fields: [
       {
-        description: '语音服务的 API Key。编辑已有档案时，留空表示继续沿用当前已托管值。',
+        description: '语音服务的 API Key。编辑旧档案时留空会继续沿用当前托管值。',
         key: 'apiKey',
         label: 'API Key',
         placeholder: 'sk-...',
@@ -164,7 +165,7 @@ const PROFILE_TEMPLATES: Record<ProviderProfileType, { helper: string, sampleJso
       },
     ],
     helper: '语音档案建议明确端点和区域，后续切换语音表达档案时更容易排查音频链路。',
-    sampleJson: '{\n  "apiKey": "sk-...\",\n  "endpoint": "https://api.openai.com/v1/audio"\n}',
+    sampleJson: '{\n  "apiKey": "sk-...",\n  "endpoint": "https://api.openai.com/v1/audio"\n}',
   },
 }
 
@@ -172,7 +173,7 @@ function createEntryId() {
   return `provider-config-${Math.random().toString(36).slice(2, 10)}`
 }
 
-function normalizeText(value: string | null | undefined) {
+function normalizeText(value: null | string | undefined) {
   return value?.trim() ?? ''
 }
 
@@ -190,7 +191,6 @@ function parseConfigJson(input: string) {
     throw new Error('密钥配置必须是 JSON 对象。')
 
   const record = parsed as Record<string, unknown>
-
   return Object.fromEntries(
     Object.entries(record).flatMap(([key, value]) => {
       if (typeof value !== 'string')
@@ -213,6 +213,7 @@ function buildEntriesFromConfig(
   const presetEntries = template.fields.map<ProviderConfigEntry>((field) => {
     const maskedValue = existingMasked[field.key]
     const secret = Boolean(field.secret)
+
     return {
       description: field.description,
       existingMaskedValue: secret ? maskedValue : undefined,
@@ -229,17 +230,20 @@ function buildEntriesFromConfig(
         : normalizeText(config[field.key] ?? field.defaultValue ?? ''),
     }
   })
+
   const customKeys = [...new Set([
     ...Object.keys(config),
     ...Object.keys(existingMasked).filter(key => !presetKeys.has(key) && isSecretConfigKey(key)),
   ])]
+
   const customEntries = customKeys
     .filter(key => !presetKeys.has(key))
     .map<ProviderConfigEntry>((key) => {
       const maskedValue = existingMasked[key]
       const secret = isSecretConfigKey(key)
+
       return {
-        description: '用于补充少量厂商特有字段。若这是敏感字段，系统会按密钥方式保留和展示。',
+        description: '用于补充少量厂商特有字段；若字段名包含 key、secret、token、password，会自动按敏感字段处理。',
         existingMaskedValue: secret ? maskedValue : undefined,
         id: createEntryId(),
         key,
@@ -321,11 +325,16 @@ function resetForm(profileType: ProviderProfileType = 'model-provider') {
   applyProfileType(profileType, {})
 }
 
+function openCreateDrawer(profileType: ProviderProfileType = form.profileType) {
+  resetForm(profileType)
+  isDrawerOpen.value = true
+}
+
 function fillForm(profile: (typeof profiles.value)[number]) {
   editingProfileId.value = profile.profileId
   editingMaskedConfig.value = structuredClone(profile.maskedConfig)
   errorMessage.value = ''
-  noticeMessage.value = `已载入 ${profile.label}。敏感字段默认不会回填，留空即可继续沿用当前已托管值。`
+  noticeMessage.value = `已载入 ${profile.label}。敏感字段不会回填，留空即可沿用当前托管值。`
   form.label = profile.label
   form.summary = profile.summary
   form.editorMode = 'guided'
@@ -336,9 +345,19 @@ function fillForm(profile: (typeof profiles.value)[number]) {
   syncJsonFromGuided()
 }
 
+function openEditDrawer(profile: (typeof profiles.value)[number]) {
+  fillForm(profile)
+  isDrawerOpen.value = true
+}
+
+function closeDrawer() {
+  isDrawerOpen.value = false
+  resetForm(form.profileType)
+}
+
 function addCustomEntry() {
   configEntries.value.push({
-    description: '用于补充少量厂商特有字段。若这是敏感字段，系统会按密钥方式保留和展示。',
+    description: '用于补充少量厂商特有字段；若字段名里包含 key、secret、token、password，会自动按敏感字段处理。',
     existingMaskedValue: undefined,
     id: createEntryId(),
     key: '',
@@ -362,6 +381,14 @@ function formatTime(value: null | string | undefined) {
 
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN')
+}
+
+function getProfileMonogram(label: string) {
+  const words = label.trim().split(/\s+/).filter(Boolean)
+  if (words.length >= 2)
+    return `${words[0][0] ?? ''}${words[1][0] ?? ''}`.toUpperCase()
+
+  return label.replace(/[^a-zA-Z0-9\u4e00-\u9fa5]/g, '').slice(0, 2).toUpperCase() || 'PF'
 }
 
 function validateGuidedProfile() {
@@ -523,9 +550,11 @@ async function submitProfile() {
         profileType: form.profileType,
         summary: normalizeText(form.summary),
       },
-      reason: editingProfileId.value ? '更新 Provider 与密钥档案草稿' : '创建 Provider 与密钥档案草稿',
+      reason: editingProfileId.value ? '更新 Provider 与密钥档案草稿。' : '创建 Provider 与密钥档案草稿。',
     })
+
     await loadProfiles()
+    isDrawerOpen.value = false
     resetForm(form.profileType)
     noticeMessage.value = wasEditing ? 'Provider 档案草稿已更新。' : 'Provider 档案草稿已创建。'
   }
@@ -542,7 +571,7 @@ async function publishProfile(profileId: string) {
   noticeMessage.value = ''
 
   try {
-    await studioClient.publishProviderSecretProfile(profileId, '发布 Provider 与密钥档案', createStudioContext('platform-config-center'))
+    await studioClient.publishProviderSecretProfile(profileId, '发布 Provider 与密钥档案。', createStudioContext('platform-config-center'))
     await loadProfiles()
     noticeMessage.value = 'Provider 档案已发布。'
   }
@@ -556,7 +585,7 @@ async function archiveProfile(profileId: string) {
   noticeMessage.value = ''
 
   try {
-    await studioClient.archiveProviderSecretProfile(profileId, '归档 Provider 与密钥档案', createStudioContext('platform-config-center'))
+    await studioClient.archiveProviderSecretProfile(profileId, '归档 Provider 与密钥档案。', createStudioContext('platform-config-center'))
     await loadProfiles()
     noticeMessage.value = 'Provider 档案已归档。'
   }
@@ -590,10 +619,19 @@ const visibleProfiles = computed(() => {
   })
 })
 const metrics = computed(() => ({
+  archived: profiles.value.filter(profile => profile.status === 'archived').length,
   draft: profiles.value.filter(profile => profile.status === 'draft').length,
   published: profiles.value.filter(profile => profile.status === 'published').length,
   total: profiles.value.length,
 }))
+const typeTabs = computed(() => [
+  { count: profiles.value.length, label: '全部', value: 'all' as const },
+  ...PROFILE_TYPE_OPTIONS.map(option => ({
+    count: profiles.value.filter(profile => profile.profileType === option.value).length,
+    label: option.label,
+    value: option.value,
+  })),
+])
 
 onMounted(() => {
   resetForm()
@@ -603,224 +641,52 @@ onMounted(() => {
 
 <template>
   <StudioShell
-    description="统一托管模型、语音、网关等敏感凭据。默认走结构化表单，高级 JSON 作为兜底；编辑旧档案时也可以保留已托管密钥，不必整份重录。"
+    description="统一托管模型、语音、网关等敏感密钥配置。结构化表单优先，高级 JSON 作为兜底。"
     title="Provider 与密钥档案"
   >
-    <div class="dashboard-columns">
-      <section class="panel-card">
-        <header class="section-heading">
-          <div>
-            <h2>{{ pageTitle }}</h2>
-            <p>{{ currentTemplate.helper }}</p>
-          </div>
-          <div class="metric-strip">
-            <div class="metric-chip">
-              <strong>{{ metrics.total }}</strong>
-              <span>总档案</span>
-            </div>
-            <div class="metric-chip">
-              <strong>{{ metrics.draft }}</strong>
-              <span>草稿</span>
-            </div>
-            <div class="metric-chip">
-              <strong>{{ metrics.published }}</strong>
-              <span>已发布</span>
-            </div>
-          </div>
-        </header>
-
-        <div class="field-grid">
-          <label class="field-group">
-            <span>档案名称</span>
-            <input v-model="form.label" class="text-input" placeholder="例如 OpenAI 主模型凭据">
-          </label>
-          <label class="field-group">
-            <span>Provider 类型</span>
-            <select v-model="form.profileType" class="text-input" @change="applyCurrentTemplate">
-              <option v-for="option in PROFILE_TYPE_OPTIONS" :key="option.value" :value="option.value">
-                {{ option.label }}
-              </option>
-            </select>
-            <p class="field-hint">
-              {{ PROFILE_TYPE_OPTIONS.find(option => option.value === form.profileType)?.description }}
-            </p>
-          </label>
-          <label class="field-group field-span">
-            <span>摘要</span>
-            <input v-model="form.summary" class="text-input" placeholder="说明这份档案服务哪条正式链路、适合什么用途">
-          </label>
+    <div class="provider-page">
+      <section class="panel-card provider-hero">
+        <div class="provider-hero-copy">
+          <p class="provider-overline">Secret Vault</p>
+          <h2>Provider 档案中心</h2>
+          <p>这里集中维护模型、语音和网关三类 Provider 档案。敏感字段只支持单向写入，编辑旧档案时留空会沿用线上托管值。</p>
         </div>
 
-        <div class="editor-toolbar">
-          <div class="segmented-control">
-            <button
-              :class="['segment-button', { active: form.editorMode === 'guided' }]"
-              type="button"
-              @click="switchEditorMode('guided')"
-            >
-              结构化表单
-            </button>
-            <button
-              :class="['segment-button', { active: form.editorMode === 'json' }]"
-              type="button"
-              @click="switchEditorMode('json')"
-            >
-              高级 JSON
-            </button>
-          </div>
-          <div class="action-row">
-            <button class="ghost-button" type="button" @click="applyCurrentTemplate">
-              套用当前模板
-            </button>
-            <button
-              v-if="form.editorMode === 'json'"
-              class="ghost-button"
-              type="button"
-              @click="formatJsonEditor"
-            >
-              格式化 JSON
-            </button>
-          </div>
+        <div class="provider-metrics">
+          <article class="metric-chip">
+            <span>总档案</span>
+            <strong>{{ metrics.total }}</strong>
+          </article>
+          <article class="metric-chip">
+            <span>草稿</span>
+            <strong>{{ metrics.draft }}</strong>
+          </article>
+          <article class="metric-chip">
+            <span>已发布</span>
+            <strong>{{ metrics.published }}</strong>
+          </article>
+          <article class="metric-chip">
+            <span>已归档</span>
+            <strong>{{ metrics.archived }}</strong>
+          </article>
         </div>
 
-        <template v-if="form.editorMode === 'guided'">
-          <section class="subpanel">
-            <header class="subpanel-header">
-              <div>
-                <h3>推荐字段</h3>
-                <p>优先用结构化表单维护常见字段；留空且已有托管值的敏感字段会继续沿用，不会被覆写。</p>
-              </div>
-            </header>
-
-            <div class="field-grid">
-              <label v-for="entry in presetEntries" :key="entry.id" class="field-group">
-                <span>{{ entry.label }}</span>
-                <input
-                  v-model="entry.value"
-                  :placeholder="isSecretEntry(entry) && entry.existingMaskedValue ? '留空表示沿用当前已托管值' : entry.placeholder"
-                  :type="isSecretEntry(entry) ? 'password' : 'text'"
-                  class="text-input"
-                >
-                <p class="field-hint">{{ entry.description }}</p>
-                <p v-if="entry.existingMaskedValue" class="field-hint accent">
-                  当前已托管：{{ entry.existingMaskedValue }}
-                </p>
-              </label>
-            </div>
-          </section>
-
-          <section class="subpanel">
-            <header class="subpanel-header">
-              <div>
-                <h3>附加字段</h3>
-                <p>用于补充少量厂商特有配置；如果字段名里包含 key / secret / token / password，会自动按敏感字段处理。</p>
-              </div>
-              <button class="secondary-button" type="button" @click="addCustomEntry">
-                添加字段
-              </button>
-            </header>
-
-            <div v-if="customEntries.length > 0" class="custom-entry-list">
-              <article v-for="entry in customEntries" :key="entry.id" class="custom-entry-card">
-                <div class="custom-entry-grid">
-                  <label class="field-group">
-                    <span>字段名</span>
-                    <input v-model="entry.key" class="text-input" placeholder="例如 deploymentId">
-                  </label>
-                  <label class="field-group">
-                    <span>字段值</span>
-                    <input
-                      v-model="entry.value"
-                      :placeholder="isSecretEntry(entry) && entry.existingMaskedValue ? '留空表示沿用当前已托管值' : entry.placeholder"
-                      :type="isSecretEntry(entry) ? 'password' : 'text'"
-                      class="text-input"
-                    >
-                  </label>
-                </div>
-                <div class="custom-entry-footer">
-                  <label class="check-row compact">
-                    <input v-model="entry.secret" type="checkbox">
-                    <span>按敏感字段处理</span>
-                  </label>
-                  <span v-if="!entry.secret && isSecretConfigKey(entry.key)" class="muted-text">字段名已自动识别为敏感字段</span>
-                  <span v-if="entry.existingMaskedValue" class="muted-text">当前已托管：{{ entry.existingMaskedValue }}</span>
-                  <button class="ghost-button" type="button" @click="removeCustomEntry(entry.id)">
-                    删除
-                  </button>
-                </div>
-              </article>
-            </div>
-            <div v-else class="empty-state compact-empty">
-              当前没有附加字段，常见配置已可直接在上方表单维护。
-            </div>
-          </section>
-
-          <section class="subpanel">
-            <header class="subpanel-header">
-              <div>
-                <h3>生成后的 JSON 预览</h3>
-                <p>用于确认最终会写入加密存储的配置对象。敏感字段如果留空且已有托管值，将不会出现在这里，而会在保存时继续沿用旧值。</p>
-              </div>
-            </header>
-
-            <pre class="code-block">{{ generatedConfigPreview }}</pre>
-            <p v-if="preservedSecretKeys.length > 0" class="field-hint accent">
-              本次会沿用的敏感字段：{{ preservedSecretKeys.join('、') }}
-            </p>
-          </section>
-        </template>
-
-        <template v-else>
-          <section class="subpanel">
-            <header class="subpanel-header">
-              <div>
-                <h3>高级 JSON</h3>
-                <p>适合少量复杂字段或临时实验。编辑已有档案时，未写入 JSON 的敏感字段会继续沿用当前已托管值。</p>
-              </div>
-            </header>
-
-            <textarea v-model="form.configJson" class="text-input json-editor" rows="14" />
-            <p class="field-hint">
-              当前模板示例：
-            </p>
-            <pre class="code-block">{{ currentTemplate.sampleJson }}</pre>
-          </section>
-        </template>
-
-        <div class="action-row">
-          <button class="primary-button" :disabled="isSubmitting" @click="submitProfile">
-            {{ isSubmitting ? '保存中…' : editingProfileId ? '更新草稿' : '创建草稿' }}
-          </button>
-          <button class="ghost-button" type="button" @click="resetForm(form.profileType)">
-            重置表单
+        <div class="provider-hero-actions">
+          <button class="primary-button" type="button" @click="openCreateDrawer()">
+            新建档案
           </button>
         </div>
       </section>
 
-      <section class="panel-card">
-        <header class="section-heading">
-          <div>
-            <h2>已有档案</h2>
-            <p>支持按类型和状态筛选，生命只引用已发布档案；地址类字段会直接显示，敏感字段仍按脱敏摘要展示。</p>
-          </div>
-        </header>
-
-        <div class="field-grid filter-grid">
-          <label class="field-group field-span">
+      <section class="panel-card provider-filter-panel">
+        <div class="provider-filter-row">
+          <label class="field-group provider-search">
             <span>搜索</span>
-            <input v-model="searchText" class="text-input" placeholder="按名称、摘要、ID 或类型搜索">
+            <input v-model="searchText" class="text-input" placeholder="按名称、摘要、ID 或类型搜索" />
           </label>
-          <label class="field-group">
-            <span>类型筛选</span>
-            <select v-model="typeFilter" class="text-input">
-              <option value="all">全部类型</option>
-              <option v-for="option in PROFILE_TYPE_OPTIONS" :key="option.value" :value="option.value">
-                {{ option.label }}
-              </option>
-            </select>
-          </label>
-          <label class="field-group">
-            <span>状态筛选</span>
+
+          <label class="field-group provider-status-filter">
+            <span>状态</span>
             <select v-model="statusFilter" class="text-input">
               <option value="all">全部状态</option>
               <option value="draft">草稿</option>
@@ -828,26 +694,54 @@ onMounted(() => {
               <option value="archived">已归档</option>
             </select>
           </label>
+
+          <button class="secondary-button" type="button" @click="openCreateDrawer(typeFilter === 'all' ? 'model-provider' : typeFilter)">
+            新建当前类型草稿
+          </button>
         </div>
 
-        <div v-if="isLoading" class="empty-state">正在加载档案…</div>
-        <div v-else-if="visibleProfiles.length === 0" class="empty-state">
-          当前筛选条件下没有命中的 Provider 档案。
+        <div class="provider-tabs">
+          <button
+            v-for="tab in typeTabs"
+            :key="tab.value"
+            :class="['provider-tab', { active: typeFilter === tab.value }]"
+            type="button"
+            @click="typeFilter = tab.value"
+          >
+            <span>{{ tab.label }}</span>
+            <strong>{{ tab.count }}</strong>
+          </button>
         </div>
-        <ul v-else class="compact-list">
-          <li v-for="profile in visibleProfiles" :key="profile.profileId" class="list-card list-card-stacked provider-card">
-            <div class="provider-card-header">
-              <div>
-                <p class="item-title">{{ profile.label }}</p>
-                <p class="item-meta">{{ getStudioProviderTypeLabel(profile.profileType) }} / {{ profile.summary }}</p>
+      </section>
+
+      <section class="provider-grid-shell">
+        <div v-if="isLoading" class="panel-card empty-state">
+          正在加载档案...
+        </div>
+
+        <div v-else-if="visibleProfiles.length === 0" class="panel-card empty-state">
+          当前筛选条件下没有匹配的 Provider 档案。
+        </div>
+
+        <div v-else class="provider-grid">
+          <article v-for="profile in visibleProfiles" :key="profile.profileId" class="panel-card provider-card">
+            <div class="provider-card-head">
+              <div class="provider-brand">
+                <div class="provider-brand-mark">{{ getProfileMonogram(profile.label) }}</div>
+                <div>
+                  <p class="provider-card-title">{{ profile.label }}</p>
+                  <p class="provider-card-subtitle">{{ getStudioProviderTypeLabel(profile.profileType) }}</p>
+                </div>
               </div>
               <span :class="['status-badge', profile.status]">{{ getStudioStatusLabel(profile.status) }}</span>
             </div>
 
+            <p class="provider-card-summary">{{ profile.summary }}</p>
+
             <div class="provider-card-meta">
               <span>ID：{{ profile.profileId }}</span>
               <span>更新于：{{ formatTime(profile.updatedAt) }}</span>
-              <span>发布时间：{{ formatTime(profile.publishedAt) }}</span>
+              <span>发布于：{{ formatTime(profile.publishedAt) }}</span>
             </div>
 
             <div class="masked-config-grid">
@@ -862,7 +756,9 @@ onMounted(() => {
             </div>
 
             <div class="action-row">
-              <button class="ghost-button" type="button" @click="fillForm(profile)">编辑</button>
+              <button class="ghost-button" type="button" @click="openEditDrawer(profile)">
+                编辑
+              </button>
               <button
                 class="secondary-button"
                 :disabled="profile.status === 'published'"
@@ -880,123 +776,534 @@ onMounted(() => {
                 归档
               </button>
             </div>
-          </li>
-        </ul>
+          </article>
+        </div>
       </section>
-    </div>
 
-    <p v-if="noticeMessage" class="status-message success">{{ noticeMessage }}</p>
-    <p v-if="errorMessage" class="status-message danger">{{ errorMessage }}</p>
+      <Transition name="drawer-fade">
+        <div v-if="isDrawerOpen" class="drawer-overlay" @click.self="closeDrawer">
+          <aside class="provider-drawer">
+            <div class="provider-drawer-shell">
+              <header class="provider-drawer-header">
+                <div>
+                  <p class="provider-overline">Schema Form</p>
+                  <h2>{{ pageTitle }}</h2>
+                  <p>{{ currentTemplate.helper }}</p>
+                </div>
+                <button class="ghost-button" type="button" @click="closeDrawer">
+                  关闭
+                </button>
+              </header>
+
+              <div class="field-grid">
+                <label class="field-group">
+                  <span>档案名称</span>
+                  <input v-model="form.label" class="text-input" placeholder="例如 OpenAI 主模型凭据">
+                </label>
+                <label class="field-group">
+                  <span>Provider 类型</span>
+                  <select v-model="form.profileType" class="text-input" @change="applyCurrentTemplate">
+                    <option v-for="option in PROFILE_TYPE_OPTIONS" :key="option.value" :value="option.value">
+                      {{ option.label }}
+                    </option>
+                  </select>
+                  <p class="field-hint">
+                    {{ PROFILE_TYPE_OPTIONS.find(option => option.value === form.profileType)?.description }}
+                  </p>
+                </label>
+                <label class="field-group field-span">
+                  <span>摘要</span>
+                  <input v-model="form.summary" class="text-input" placeholder="说明这份档案服务哪条正式链路、适合什么用途">
+                </label>
+              </div>
+
+              <div class="editor-toolbar">
+                <div class="segmented-control">
+                  <button
+                    :class="['segment-button', { active: form.editorMode === 'guided' }]"
+                    type="button"
+                    @click="switchEditorMode('guided')"
+                  >
+                    结构化表单
+                  </button>
+                  <button
+                    :class="['segment-button', { active: form.editorMode === 'json' }]"
+                    type="button"
+                    @click="switchEditorMode('json')"
+                  >
+                    高级 JSON
+                  </button>
+                </div>
+
+                <div class="action-row">
+                  <button class="ghost-button" type="button" @click="applyCurrentTemplate">
+                    套用当前模板
+                  </button>
+                  <button
+                    v-if="form.editorMode === 'json'"
+                    class="ghost-button"
+                    type="button"
+                    @click="formatJsonEditor"
+                  >
+                    格式化 JSON
+                  </button>
+                </div>
+              </div>
+
+              <template v-if="form.editorMode === 'guided'">
+                <section class="provider-subpanel">
+                  <header class="provider-subpanel-header">
+                    <div>
+                      <h3>推荐字段</h3>
+                      <p>敏感字段默认不回显明文；若当前已有托管值，留空即可延用。</p>
+                    </div>
+                  </header>
+
+                  <div class="field-grid">
+                    <label v-for="entry in presetEntries" :key="entry.id" class="field-group">
+                      <span>{{ entry.label }}</span>
+                      <input
+                        v-model="entry.value"
+                        :placeholder="isSecretEntry(entry) && entry.existingMaskedValue ? '留空则沿用线上托管配置' : entry.placeholder"
+                        :type="isSecretEntry(entry) ? 'password' : 'text'"
+                        class="text-input"
+                      >
+                      <p class="field-hint">{{ entry.description }}</p>
+                      <p v-if="entry.existingMaskedValue" class="field-hint accent">
+                        当前托管值：{{ entry.existingMaskedValue }}
+                      </p>
+                    </label>
+                  </div>
+                </section>
+
+                <section class="provider-subpanel">
+                  <header class="provider-subpanel-header">
+                    <div>
+                      <h3>附加字段</h3>
+                      <p>用于补充少量厂商特有字段，适合不想改 Schema 时的轻量扩展。</p>
+                    </div>
+                    <button class="secondary-button" type="button" @click="addCustomEntry">
+                      添加字段
+                    </button>
+                  </header>
+
+                  <div v-if="customEntries.length > 0" class="custom-entry-list">
+                    <article v-for="entry in customEntries" :key="entry.id" class="custom-entry-card">
+                      <div class="custom-entry-grid">
+                        <label class="field-group">
+                          <span>字段名</span>
+                          <input v-model="entry.key" class="text-input" placeholder="例如 deploymentId">
+                        </label>
+                        <label class="field-group">
+                          <span>字段值</span>
+                          <input
+                            v-model="entry.value"
+                            :placeholder="isSecretEntry(entry) && entry.existingMaskedValue ? '留空则沿用线上托管配置' : entry.placeholder"
+                            :type="isSecretEntry(entry) ? 'password' : 'text'"
+                            class="text-input"
+                          >
+                        </label>
+                      </div>
+                      <div class="custom-entry-footer">
+                        <label class="check-row compact">
+                          <input v-model="entry.secret" type="checkbox">
+                          <span>按敏感字段处理</span>
+                        </label>
+                        <span v-if="!entry.secret && isSecretConfigKey(entry.key)" class="muted-text">字段名已自动识别为敏感字段</span>
+                        <span v-if="entry.existingMaskedValue" class="muted-text">当前托管值：{{ entry.existingMaskedValue }}</span>
+                        <button class="ghost-button" type="button" @click="removeCustomEntry(entry.id)">
+                          删除
+                        </button>
+                      </div>
+                    </article>
+                  </div>
+                  <div v-else class="empty-state compact-empty">
+                    当前没有附加字段，常见配置已经可以直接在上方表单维护。
+                  </div>
+                </section>
+
+                <section class="provider-subpanel">
+                  <header class="provider-subpanel-header">
+                    <div>
+                      <h3>生成后的 JSON 预览</h3>
+                      <p>这里展示最终会写入加密存储的 JSON 对象；留空但已有托管值的敏感字段不会出现在预览中。</p>
+                    </div>
+                  </header>
+
+                  <pre class="code-block preview-code">{{ generatedConfigPreview }}</pre>
+                  <p v-if="preservedSecretKeys.length > 0" class="field-hint accent">
+                    本次会沿用的敏感字段：{{ preservedSecretKeys.join('、') }}
+                  </p>
+                </section>
+              </template>
+
+              <template v-else>
+                <section class="provider-subpanel json-subpanel">
+                  <header class="provider-subpanel-header">
+                    <div>
+                      <h3>高级 JSON</h3>
+                      <p>适合少量复杂字段或临时实验。未写入 JSON 的敏感字段会继续沿用当前托管值。</p>
+                    </div>
+                  </header>
+
+                  <div class="json-editor-frame">
+                    <textarea v-model="form.configJson" class="text-input json-editor" rows="16" />
+                  </div>
+                  <p class="field-hint">当前模板示例：</p>
+                  <pre class="code-block preview-code">{{ currentTemplate.sampleJson }}</pre>
+                </section>
+              </template>
+
+              <div class="action-row drawer-actions">
+                <button class="primary-button" :disabled="isSubmitting" @click="submitProfile">
+                  {{ isSubmitting ? '保存中...' : editingProfileId ? '更新草稿' : '创建草稿' }}
+                </button>
+                <button class="ghost-button" type="button" @click="resetForm(form.profileType)">
+                  重置表单
+                </button>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </Transition>
+
+      <p v-if="noticeMessage" class="status-message success">{{ noticeMessage }}</p>
+      <p v-if="errorMessage" class="status-message danger">{{ errorMessage }}</p>
+    </div>
   </StudioShell>
 </template>
 
 <style scoped>
-.metric-strip {
+.provider-page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.provider-hero {
+  align-items: center;
+  display: grid;
+  gap: 20px;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  padding: 28px;
+}
+
+.provider-overline {
+  color: rgba(79, 70, 229, 0.8);
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  margin: 0 0 8px;
+  text-transform: uppercase;
+}
+
+.provider-hero-copy h2,
+.provider-drawer-header h2 {
+  color: var(--studio-text);
+  font-size: 1.58rem;
+  font-weight: 520;
+  letter-spacing: -0.03em;
+  margin: 0;
+}
+
+.provider-hero-copy p,
+.provider-drawer-header p,
+.provider-subpanel-header p,
+.provider-card-summary {
+  color: var(--studio-text-soft);
+  line-height: 1.7;
+  margin: 10px 0 0;
+}
+
+.provider-metrics {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
+  gap: 12px;
 }
 
 .metric-chip {
-  background: rgba(255, 255, 255, 0.52);
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  border-radius: 1rem;
+  background: rgba(255, 255, 255, 0.54);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  border-radius: 22px;
   display: flex;
   flex-direction: column;
-  min-width: 92px;
-  padding: 0.7rem 0.85rem;
-}
-
-.metric-chip strong {
-  color: var(--ios-text-main);
-  font-size: 1.1rem;
-  font-weight: 700;
+  min-width: 104px;
+  padding: 16px;
 }
 
 .metric-chip span {
-  color: var(--ios-text-secondary);
-  font-size: 0.82rem;
-  margin-top: 0.2rem;
+  color: var(--studio-text-faint);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.metric-chip strong {
+  color: var(--studio-text);
+  font-size: 1.3rem;
+  font-weight: 660;
+  margin-top: 8px;
+}
+
+.provider-hero-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.provider-filter-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 24px 28px;
+}
+
+.provider-filter-row {
+  align-items: end;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) 220px auto;
+}
+
+.provider-search,
+.provider-status-filter {
+  margin: 0;
+}
+
+.provider-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.provider-tab {
+  align-items: center;
+  background: rgba(255, 255, 255, 0.52);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  border-radius: 999px;
+  color: var(--studio-text-soft);
+  cursor: pointer;
+  display: inline-flex;
+  gap: 12px;
+  padding: 10px 16px;
+  transition: all 0.2s ease;
+}
+
+.provider-tab strong {
+  background: rgba(79, 70, 229, 0.1);
+  border-radius: 999px;
+  color: var(--studio-accent-strong);
+  font-size: 0.84rem;
+  min-width: 24px;
+  padding: 3px 8px;
+}
+
+.provider-tab.active {
+  background: linear-gradient(135deg, rgba(79, 70, 229, 0.16), rgba(59, 130, 246, 0.14));
+  border-color: rgba(79, 70, 229, 0.3);
+  color: var(--studio-accent-strong);
+}
+
+.provider-grid-shell {
+  min-height: 240px;
+}
+
+.provider-grid {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+}
+
+.provider-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 22px;
+}
+
+.provider-card-head,
+.provider-brand {
+  align-items: center;
+  display: flex;
+  gap: 14px;
+  justify-content: space-between;
+}
+
+.provider-brand {
+  justify-content: flex-start;
+}
+
+.provider-brand-mark {
+  align-items: center;
+  background: linear-gradient(135deg, rgba(79, 70, 229, 0.22), rgba(59, 130, 246, 0.18));
+  border: 1px solid rgba(255, 255, 255, 0.82);
+  border-radius: 20px;
+  color: var(--studio-accent-strong);
+  display: flex;
+  font-size: 0.95rem;
+  font-weight: 800;
+  height: 52px;
+  justify-content: center;
+  width: 52px;
+}
+
+.provider-card-title {
+  color: var(--studio-text);
+  font-size: 1.05rem;
+  font-weight: 650;
+  margin: 0;
+}
+
+.provider-card-subtitle {
+  color: var(--studio-text-faint);
+  font-size: 0.84rem;
+  margin: 6px 0 0;
+}
+
+.provider-card-meta {
+  color: var(--studio-text-faint);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 0.83rem;
+}
+
+.masked-config-grid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+}
+
+.masked-config-item {
+  background: rgba(255, 255, 255, 0.48);
+  border: 1px solid rgba(255, 255, 255, 0.74);
+  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+}
+
+.masked-config-key {
+  color: var(--studio-text-faint);
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.masked-config-value {
+  color: var(--studio-text);
+  font-size: 0.83rem;
+  overflow-wrap: anywhere;
+}
+
+.drawer-overlay {
+  background: rgba(248, 250, 252, 0.36);
+  backdrop-filter: blur(16px);
+  inset: 0;
+  position: fixed;
+  z-index: 80;
+}
+
+.provider-drawer {
+  height: 100%;
+  margin-left: auto;
+  max-width: 760px;
+  width: min(760px, 100vw);
+}
+
+.provider-drawer-shell {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.82), rgba(255, 255, 255, 0.68));
+  border-left: 1px solid rgba(255, 255, 255, 0.82);
+  box-shadow: -24px 0 64px rgba(79, 70, 229, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  height: 100%;
+  overflow: auto;
+  padding: 28px 28px 36px;
+}
+
+.provider-drawer-header {
+  align-items: flex-start;
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
 }
 
 .editor-toolbar {
   align-items: center;
   display: flex;
-  gap: 1rem;
+  gap: 16px;
   justify-content: space-between;
-  margin-bottom: 1rem;
 }
 
 .segmented-control {
-  background: rgba(255, 255, 255, 0.55);
-  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.78);
   border-radius: 999px;
   display: inline-flex;
-  padding: 0.25rem;
+  padding: 4px;
 }
 
 .segment-button {
   background: transparent;
   border: 0;
   border-radius: 999px;
-  color: var(--ios-text-secondary);
+  color: var(--studio-text-soft);
   cursor: pointer;
   font-size: 0.9rem;
-  font-weight: 600;
-  padding: 0.55rem 0.95rem;
-  transition: background 0.2s ease, color 0.2s ease, transform 0.2s ease;
+  font-weight: 620;
+  padding: 10px 16px;
 }
 
 .segment-button.active {
-  background: rgba(255, 255, 255, 0.9);
-  color: var(--ios-blue);
-  transform: translateY(-1px);
+  background: rgba(255, 255, 255, 0.95);
+  color: var(--studio-accent-strong);
+  box-shadow: 0 6px 16px rgba(79, 70, 229, 0.08);
 }
 
-.subpanel {
+.provider-subpanel {
   background: rgba(255, 255, 255, 0.42);
-  border: 1px solid rgba(148, 163, 184, 0.16);
-  border-radius: 1.15rem;
-  margin-bottom: 1rem;
-  padding: 1rem 1.05rem;
+  border: 1px solid rgba(255, 255, 255, 0.76);
+  border-radius: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
 }
 
-.subpanel-header {
+.provider-subpanel-header {
   align-items: flex-start;
   display: flex;
-  gap: 1rem;
+  gap: 14px;
   justify-content: space-between;
-  margin-bottom: 1rem;
 }
 
-.subpanel-header h3 {
-  font-size: 1rem;
+.provider-subpanel-header h3 {
+  color: var(--studio-text);
+  font-size: 1.02rem;
   font-weight: 650;
   margin: 0;
-}
-
-.subpanel-header p {
-  color: var(--ios-text-secondary);
-  line-height: 1.55;
-  margin: 0.35rem 0 0;
 }
 
 .custom-entry-list {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: 12px;
 }
 
 .custom-entry-card {
-  background: rgba(255, 255, 255, 0.52);
-  border: 1px solid rgba(148, 163, 184, 0.16);
-  border-radius: 1rem;
-  padding: 0.9rem;
+  background: rgba(255, 255, 255, 0.54);
+  border: 1px solid rgba(255, 255, 255, 0.76);
+  border-radius: 20px;
+  padding: 16px;
 }
 
 .custom-entry-grid {
   display: grid;
-  gap: 0.85rem;
+  gap: 14px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
@@ -1004,95 +1311,79 @@ onMounted(() => {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
+  gap: 10px;
   justify-content: space-between;
-  margin-top: 0.75rem;
+  margin-top: 12px;
 }
 
 .check-row.compact {
-  gap: 0.45rem;
+  gap: 8px;
   margin-top: 0;
 }
 
 .field-hint.accent {
-  color: rgba(0, 86, 179, 1);
+  color: var(--studio-accent-strong);
+}
+
+.json-subpanel {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.json-editor-frame {
+  background:
+    radial-gradient(circle at top left, rgba(129, 140, 248, 0.18), transparent 42%),
+    radial-gradient(circle at bottom right, rgba(59, 130, 246, 0.16), transparent 42%),
+    rgba(12, 18, 32, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.82);
+  border-radius: 24px;
+  padding: 12px;
 }
 
 .json-editor {
-  min-height: 320px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  color: #dbeafe;
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  min-height: 340px;
 }
 
-.filter-grid {
-  margin-bottom: 1rem;
+.preview-code {
+  margin: 0;
 }
 
-.provider-card {
-  gap: 0.95rem;
-}
-
-.provider-card-header {
-  align-items: flex-start;
-  display: flex;
-  gap: 1rem;
-  justify-content: space-between;
-}
-
-.provider-card-meta {
-  color: var(--ios-text-secondary);
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.45rem 1rem;
-  font-size: 0.84rem;
-}
-
-.masked-config-grid {
-  display: grid;
-  gap: 0.7rem;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-}
-
-.masked-config-item {
-  background: rgba(255, 255, 255, 0.56);
-  border: 1px solid rgba(148, 163, 184, 0.14);
-  border-radius: 0.95rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  padding: 0.75rem 0.85rem;
-}
-
-.masked-config-key {
-  color: var(--ios-text-secondary);
-  font-size: 0.8rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-}
-
-.masked-config-value {
-  color: var(--ios-text-main);
-  font-size: 0.85rem;
-  overflow-wrap: anywhere;
+.drawer-actions {
+  padding-top: 6px;
 }
 
 .compact-empty {
-  padding: 1rem;
+  margin: 0;
+  min-height: 140px;
 }
 
-.status-message.success {
-  background: rgba(52, 199, 89, 0.12);
-  border: 1px solid rgba(52, 199, 89, 0.16);
-  border-radius: 18px;
-  color: #248a3d;
-  padding: 14px 16px;
+.drawer-fade-enter-active,
+.drawer-fade-leave-active {
+  transition: opacity 0.22s ease;
 }
 
-@media (max-width: 960px) {
+.drawer-fade-enter-from,
+.drawer-fade-leave-to {
+  opacity: 0;
+}
+
+@media (max-width: 1100px) {
+  .provider-hero,
+  .provider-filter-row,
+  .provider-drawer-header,
   .editor-toolbar,
-  .subpanel-header,
-  .provider-card-header {
-    align-items: stretch;
+  .provider-subpanel-header,
+  .provider-card-head {
+    grid-template-columns: 1fr;
     flex-direction: column;
+  }
+
+  .provider-hero {
+    grid-template-columns: 1fr;
   }
 
   .custom-entry-grid {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { getStudioAuditActionLabel, getStudioLifeLabel, getStudioTargetTypeLabel } from '@/display'
@@ -10,6 +10,36 @@ const router = useRouter()
 const errorMessage = ref('')
 const isLoading = ref(true)
 const workbench = ref<Awaited<ReturnType<typeof studioClient.getAdminWorkbench>> | null>(null)
+const dashboardStats = computed(() => {
+  return [
+    {
+      accent: 'indigo',
+      icon: 'LF',
+      label: '生命总数',
+      value: workbench.value?.lives.length ?? 0,
+    },
+    {
+      accent: 'amber',
+      icon: 'DR',
+      label: '草稿生命',
+      value: workbench.value?.metrics.draftCount ?? 0,
+    },
+    {
+      accent: 'mint',
+      icon: 'PB',
+      label: '已发布数',
+      value: workbench.value?.metrics.publishedCount ?? 0,
+    },
+    {
+      accent: 'slate',
+      icon: 'ON',
+      label: '当前在线',
+      value: workbench.value?.metrics.onlineCount ?? 0,
+    },
+  ]
+})
+const recentLives = computed(() => (workbench.value?.lives ?? []).slice(0, 5))
+const pendingLives = computed(() => workbench.value?.pendingPublishes ?? [])
 
 async function loadWorkbench() {
   isLoading.value = true
@@ -31,6 +61,14 @@ async function loadWorkbench() {
 onMounted(() => {
   void loadWorkbench()
 })
+
+function getAuditTone(action: string) {
+  if (action === 'rollback' || action === 'read-sensitive')
+    return 'risk'
+  if (action === 'publish')
+    return 'success'
+  return 'neutral'
+}
 </script>
 
 <template>
@@ -38,21 +76,33 @@ onMounted(() => {
     description="从这里总览后台当前状态，继续进入生命管理、配置中台、真实预览和发布回滚。"
     title="控制台"
   >
-    <section class="hero-panel">
+    <section class="hero-stats-grid">
+      <article v-for="stat in dashboardStats" :key="stat.label" :class="['metric-card', 'dashboard-metric-card', `dashboard-metric-card-${stat.accent}`]">
+        <div class="dashboard-metric-top">
+          <p class="metric-label">{{ stat.label }}</p>
+          <span class="dashboard-metric-icon">{{ stat.icon }}</span>
+        </div>
+        <p class="metric-value">{{ stat.value }}</p>
+      </article>
+    </section>
+
+    <section class="panel-card quick-actions-panel">
       <div>
-        <h2 class="hero-title">
-          正式后台已经进入发布闭环阶段
-        </h2>
-        <p class="hero-copy">
-          现在我们可以直接在后台完成生命对象维护、平台级配置发布、真实预览、整包发布和回滚。
-        </p>
+        <p class="quick-actions-kicker">Quick Actions</p>
+        <h2>高频入口</h2>
       </div>
-      <div class="action-grid">
-        <button class="secondary-button" @click="router.push('/config-center')">
-          进入配置中台
+      <div class="quick-actions-row">
+        <button class="ghost-button quick-action-button" @click="router.push('/lives/new')">
+          创建生命
         </button>
-        <button class="primary-button" @click="router.push('/lives/new')">
-          创建虚拟生命
+        <button class="ghost-button quick-action-button" @click="router.push('/config-center')">
+          配置中台
+        </button>
+        <button class="ghost-button quick-action-button" @click="router.push(`/preview/${pendingLives[0]?.lifeId ?? recentLives[0]?.lifeId ?? ''}`)" :disabled="!(pendingLives[0]?.lifeId ?? recentLives[0]?.lifeId)">
+          一键预览
+        </button>
+        <button class="ghost-button quick-action-button" @click="router.push(`/publish-center?lifeId=${pendingLives[0]?.lifeId ?? ''}`)" :disabled="!pendingLives[0]?.lifeId">
+          待发布包
         </button>
       </div>
     </section>
@@ -62,31 +112,39 @@ onMounted(() => {
         <section class="panel-card">
           <header class="section-heading">
             <div>
-              <h2>核心指标</h2>
-              <p>先看生命草稿、已发布和在线状态，再决定下一步操作。</p>
+              <h2>最近编辑的生命</h2>
+              <p>最近发生编辑的生命会优先出现在这里，点击整行就能继续进入工作台。</p>
             </div>
           </header>
 
           <div v-if="isLoading" class="empty-state">
-            正在加载控制台指标…
+            正在加载最近生命…
           </div>
-          <div v-else class="metric-grid">
-            <article class="metric-card">
-              <p class="metric-label">生命总数</p>
-              <p class="metric-value">{{ workbench?.lives.length ?? 0 }}</p>
-            </article>
-            <article class="metric-card">
-              <p class="metric-label">草稿生命</p>
-              <p class="metric-value">{{ workbench?.metrics.draftCount ?? 0 }}</p>
-            </article>
-            <article class="metric-card">
-              <p class="metric-label">已发布生命</p>
-              <p class="metric-value">{{ workbench?.metrics.publishedCount ?? 0 }}</p>
-            </article>
-            <article class="metric-card">
-              <p class="metric-label">当前在线</p>
-              <p class="metric-value">{{ workbench?.metrics.onlineCount ?? 0 }}</p>
-            </article>
+          <div v-else-if="recentLives.length === 0" class="empty-state">
+            当前还没有可继续处理的生命。
+          </div>
+          <div v-else class="dashboard-feed-list">
+            <button
+              v-for="life in recentLives"
+              :key="life.lifeId"
+              class="dashboard-feed-item"
+              type="button"
+              @click="router.push(`/lives/${life.lifeId}`)"
+            >
+              <div class="dashboard-feed-avatar">
+                {{ life.displayName.slice(0, 1) }}
+              </div>
+              <div class="dashboard-feed-copy">
+                <p class="item-title">{{ getStudioLifeLabel({ displayName: life.displayName, lifeId: life.lifeId }) }}</p>
+                <p class="item-meta">{{ life.summary }}</p>
+              </div>
+              <div class="dashboard-feed-meta">
+                <span :class="['status-badge', life.status === 'published' ? 'published' : 'draft']">
+                  {{ life.status === 'published' ? '已发布' : '草稿' }}
+                </span>
+                <span class="dashboard-feed-time">{{ new Date(life.updatedAt).toLocaleString('zh-CN') }}</span>
+              </div>
+            </button>
           </div>
         </section>
 
@@ -94,25 +152,21 @@ onMounted(() => {
           <header class="section-heading">
             <div>
               <h2>待发布生命</h2>
-              <p>这些生命仍处于草稿态，建议先进入预览或待发布包生成流程。</p>
+              <p>这些生命仍停留在草稿或预发布阶段，建议先做预览，再进入发布中心。</p>
             </div>
           </header>
 
           <div v-if="isLoading" class="empty-state">
             正在加载待发布生命…
           </div>
-          <div v-else-if="(workbench?.pendingPublishes.length ?? 0) === 0" class="empty-state">
+          <div v-else-if="pendingLives.length === 0" class="empty-state">
             当前没有待发布的生命草稿。
           </div>
-          <ul v-else class="compact-list">
-            <li v-for="life in workbench?.pendingPublishes ?? []" :key="life.lifeId" class="list-card">
+          <div v-else class="dashboard-pending-grid">
+            <article v-for="life in pendingLives" :key="life.lifeId" class="preview-card dashboard-pending-card">
               <div>
-                <p class="item-title">
-                  {{ getStudioLifeLabel({ displayName: life.displayName, lifeId: life.lifeId }) }}
-                </p>
-                <p class="item-meta">
-                  {{ life.summary }}
-                </p>
+                <p class="item-title">{{ getStudioLifeLabel({ displayName: life.displayName, lifeId: life.lifeId }) }}</p>
+                <p class="item-meta">{{ life.summary }}</p>
               </div>
               <div class="action-row">
                 <button class="ghost-button" @click="router.push(`/lives/${life.lifeId}`)">
@@ -125,72 +179,40 @@ onMounted(() => {
                   待发布包
                 </button>
               </div>
-            </li>
-          </ul>
+            </article>
+          </div>
         </section>
       </div>
 
-      <div class="dashboard-secondary">
-        <section class="panel-card">
-          <header class="section-heading">
-            <div>
-              <h2>最近编辑的生命</h2>
-              <p>优先继续最近改动过的生命对象。</p>
-            </div>
-          </header>
-          <div v-if="isLoading" class="empty-state">
-            正在加载最近生命…
+      <section class="panel-card dashboard-audit-panel">
+        <header class="section-heading">
+          <div>
+            <h2>最新审计动态</h2>
+            <p>用颜色区分回滚、敏感复核、发布和普通更新，方便快速判断高风险动作。</p>
           </div>
-          <ul v-else class="compact-list">
-            <li v-for="life in (workbench?.lives ?? []).slice(0, 4)" :key="life.lifeId" class="list-card">
-              <div>
-                <p class="item-title">
-                  {{ getStudioLifeLabel({ displayName: life.displayName, lifeId: life.lifeId }) }}
-                </p>
-                <p class="item-meta">
-                  {{ life.status === 'published' ? '已发布' : '草稿' }} / {{ life.isAvailable ? '在线' : '下线' }}
-                </p>
-              </div>
-              <button class="ghost-button" @click="router.push(`/lives/${life.lifeId}`)">
-                继续处理
-              </button>
-            </li>
-          </ul>
-        </section>
+        </header>
 
-        <section class="panel-card">
-          <header class="section-heading">
-            <div>
-              <h2>最新审计留痕</h2>
-              <p>发布、预览、敏感读取和回滚都会在这里留下记录。</p>
-            </div>
-          </header>
-          <div v-if="isLoading" class="empty-state">
-            正在加载审计记录…
-          </div>
-          <ol v-else class="timeline-list">
-            <li v-for="log in workbench?.recentAuditLogs ?? []" :key="log.logId" class="timeline-item">
-              <div class="timeline-dot" />
-              <div class="timeline-content timeline-content-wide">
-                <div class="timeline-headline">
-                  <p class="timeline-title">
-                    {{ getStudioAuditActionLabel(log.action) }}
-                  </p>
-                  <span class="status-badge draft">
-                    {{ getStudioTargetTypeLabel(log.targetType) }}
-                  </span>
-                </div>
-                <p class="timeline-meta">
-                  {{ log.actor }} / {{ new Date(log.createdAt).toLocaleString('zh-CN') }}
+        <div v-if="isLoading" class="empty-state">
+          正在加载审计记录…
+        </div>
+        <ol v-else class="timeline-list dashboard-audit-timeline">
+          <li v-for="log in workbench?.recentAuditLogs ?? []" :key="log.logId" class="timeline-item">
+            <div :class="['timeline-dot', `timeline-dot-${getAuditTone(log.action)}`]" />
+            <div class="timeline-content timeline-content-wide dashboard-audit-entry">
+              <div class="timeline-headline">
+                <p class="timeline-title">
+                  {{ getStudioAuditActionLabel(log.action) }}
                 </p>
-                <p class="item-meta">
-                  {{ log.reason }}
-                </p>
+                <span :class="['status-badge', getAuditTone(log.action) === 'success' ? 'published' : getAuditTone(log.action) === 'risk' ? 'failed' : 'archived']">
+                  {{ getStudioTargetTypeLabel(log.targetType) }}
+                </span>
               </div>
-            </li>
-          </ol>
-        </section>
-      </div>
+              <p class="timeline-meta">{{ log.actor }} / {{ new Date(log.createdAt).toLocaleString('zh-CN') }}</p>
+              <p class="item-meta">{{ log.reason }}</p>
+            </div>
+          </li>
+        </ol>
+      </section>
     </div>
 
     <p v-if="errorMessage" class="status-message danger">
@@ -198,3 +220,215 @@ onMounted(() => {
     </p>
   </StudioShell>
 </template>
+
+<style scoped>
+.hero-stats-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.dashboard-metric-card {
+  min-height: 180px;
+}
+
+.dashboard-metric-top {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 1.1rem;
+}
+
+.dashboard-metric-icon {
+  align-items: center;
+  background: rgba(255, 255, 255, 0.48);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  border-radius: 999px;
+  color: rgba(23, 32, 51, 0.42);
+  display: inline-flex;
+  font-size: 0.7rem;
+  font-weight: 700;
+  height: 2.3rem;
+  justify-content: center;
+  letter-spacing: 0.14em;
+  width: 2.3rem;
+}
+
+.dashboard-metric-card-indigo {
+  background:
+    radial-gradient(circle at top right, rgba(99, 102, 241, 0.14), transparent 44%),
+    rgba(255, 255, 255, 0.66);
+}
+
+.dashboard-metric-card-amber {
+  background:
+    radial-gradient(circle at top right, rgba(245, 158, 11, 0.12), transparent 44%),
+    rgba(255, 255, 255, 0.66);
+}
+
+.dashboard-metric-card-mint {
+  background:
+    radial-gradient(circle at top right, rgba(44, 182, 125, 0.12), transparent 44%),
+    rgba(255, 255, 255, 0.66);
+}
+
+.dashboard-metric-card-slate {
+  background:
+    radial-gradient(circle at top right, rgba(115, 129, 150, 0.12), transparent 44%),
+    rgba(255, 255, 255, 0.66);
+}
+
+.quick-actions-panel {
+  align-items: center;
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+}
+
+.quick-actions-kicker {
+  color: var(--studio-text-faint);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  margin: 0 0 0.35rem;
+  text-transform: uppercase;
+}
+
+.quick-actions-panel h2 {
+  color: var(--studio-text);
+  font-size: 1.08rem;
+  font-weight: 620;
+  margin: 0;
+}
+
+.quick-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.quick-action-button {
+  min-width: 118px;
+}
+
+.dashboard-feed-list,
+.dashboard-pending-grid {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.dashboard-feed-item {
+  align-items: center;
+  background: rgba(255, 255, 255, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.76);
+  border-radius: 22px;
+  box-shadow: var(--studio-shadow);
+  cursor: pointer;
+  display: grid;
+  gap: 0.95rem;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  overflow: hidden;
+  padding: 0.95rem 1rem;
+  text-align: left;
+  transition: box-shadow 180ms ease, transform 180ms ease, background 180ms ease;
+}
+
+.dashboard-feed-item:hover {
+  background: rgba(255, 255, 255, 0.68);
+  box-shadow: var(--studio-shadow-hover);
+  transform: translateY(-2px);
+}
+
+.dashboard-feed-avatar {
+  align-items: center;
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.18), rgba(34, 211, 238, 0.16));
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-radius: 18px;
+  color: var(--studio-accent);
+  display: inline-flex;
+  font-size: 1rem;
+  font-weight: 700;
+  height: 48px;
+  justify-content: center;
+  width: 48px;
+}
+
+.dashboard-feed-copy {
+  min-width: 0;
+}
+
+.dashboard-feed-meta {
+  align-items: flex-end;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.dashboard-feed-time {
+  color: var(--studio-text-faint);
+  font-size: 0.76rem;
+}
+
+.dashboard-pending-card {
+  gap: 1rem;
+}
+
+.dashboard-audit-panel {
+  min-height: 100%;
+}
+
+.dashboard-audit-timeline {
+  gap: 1.15rem;
+}
+
+.dashboard-audit-entry {
+  background: rgba(255, 255, 255, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.62);
+  border-radius: 20px;
+  padding: 0.9rem 1rem;
+}
+
+.timeline-dot-risk {
+  background: var(--studio-danger);
+  box-shadow: 0 0 0 4px rgba(210, 87, 67, 0.12);
+}
+
+.timeline-dot-success {
+  background: var(--studio-success);
+  box-shadow: 0 0 0 4px rgba(44, 182, 125, 0.12);
+}
+
+.timeline-dot-neutral {
+  background: rgba(115, 129, 150, 0.76);
+  box-shadow: 0 0 0 4px rgba(115, 129, 150, 0.1);
+}
+
+@media (max-width: 1180px) {
+  .hero-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 960px) {
+  .quick-actions-panel {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .dashboard-feed-item {
+    grid-template-columns: 48px minmax(0, 1fr);
+  }
+
+  .dashboard-feed-meta {
+    align-items: flex-start;
+    grid-column: 1 / -1;
+    margin-left: calc(48px + 0.95rem);
+  }
+}
+
+@media (max-width: 640px) {
+  .hero-stats-grid {
+    grid-template-columns: 1fr;
+  }
+}
+</style>
