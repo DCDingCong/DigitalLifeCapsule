@@ -288,7 +288,10 @@ a:hover {
 
 .studio-sidebar {
   align-self: start;
+  background: rgba(255, 255, 255, 0.5);
+  border-color: rgba(255, 255, 255, 0.72);
   border-radius: 28px;
+  box-shadow: none;
   display: flex;
   flex-direction: column;
   gap: 1rem;
@@ -298,6 +301,10 @@ a:hover {
   padding: 1rem 0.9rem 0.9rem;
   position: sticky;
   top: 1rem;
+}
+
+.studio-sidebar::before {
+  opacity: 0.48;
 }
 
 .studio-brand {

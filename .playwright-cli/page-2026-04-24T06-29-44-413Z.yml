@@ -1,0 +1,137 @@
+- main [ref=e19]:
+  - complementary [ref=e20]:
+    - generic [ref=e24]:
+      - paragraph [ref=e25]: Life Studio
+      - paragraph [ref=e26]: 数字生命正式后台
+    - navigation [ref=e27]:
+      - generic [ref=e28]:
+        - paragraph [ref=e30]: 总览
+        - button "控制台" [ref=e32] [cursor=pointer]:
+          - generic [ref=e34]: 控制台
+      - generic [ref=e35]:
+        - paragraph [ref=e37]: 生命工作台
+        - generic [ref=e38]:
+          - button "生命管理" [ref=e39] [cursor=pointer]:
+            - generic [ref=e41]: 生命管理
+          - button "共享记忆" [ref=e42] [cursor=pointer]:
+            - generic [ref=e44]: 共享记忆
+          - button "用户关系" [ref=e45] [cursor=pointer]:
+            - generic [ref=e47]: 用户关系
+          - button "会话与主动消息" [ref=e48] [cursor=pointer]:
+            - generic [ref=e50]: 会话与主动消息
+      - generic [ref=e51]:
+        - paragraph [ref=e53]: 配置与发布
+        - generic [ref=e54]:
+          - button "配置中台" [ref=e55] [cursor=pointer]:
+            - generic [ref=e57]: 配置中台
+          - button "发布中心" [ref=e58] [cursor=pointer]:
+            - generic [ref=e60]: 发布中心
+      - generic [ref=e61]:
+        - paragraph [ref=e63]: 安全与审计
+        - button "审计中心" [ref=e65] [cursor=pointer]:
+          - generic [ref=e67]: 审计中心
+    - button "A 后台管理员 admin / 后台管理员" [ref=e69] [cursor=pointer]:
+      - generic [ref=e70]: A
+      - generic [ref=e71]:
+        - paragraph [ref=e72]: 后台管理员
+        - paragraph [ref=e73]: admin / 后台管理员
+  - generic [ref=e77]:
+    - generic [ref=e78]:
+      - article [ref=e79]:
+        - generic [ref=e80]:
+          - paragraph [ref=e81]: 生命总数
+          - generic [ref=e82]: LF
+        - paragraph [ref=e83]: "2"
+      - article [ref=e84]:
+        - generic [ref=e85]:
+          - paragraph [ref=e86]: 草稿生命
+          - generic [ref=e87]: DR
+        - paragraph [ref=e88]: "0"
+      - article [ref=e89]:
+        - generic [ref=e90]:
+          - paragraph [ref=e91]: 已发布数
+          - generic [ref=e92]: PB
+        - paragraph [ref=e93]: "2"
+      - article [ref=e94]:
+        - generic [ref=e95]:
+          - paragraph [ref=e96]: 当前在线
+          - generic [ref=e97]: "ON"
+        - paragraph [ref=e98]: "2"
+    - generic [ref=e99]:
+      - generic [ref=e100]:
+        - paragraph [ref=e101]: Quick Actions
+        - heading "高频入口" [level=2] [ref=e102]
+      - generic [ref=e103]:
+        - button "创建生命" [ref=e104] [cursor=pointer]
+        - button "配置中台" [ref=e105] [cursor=pointer]
+        - button "一键预览" [ref=e106] [cursor=pointer]
+        - button "待发布包" [disabled] [ref=e107]
+    - generic [ref=e108]:
+      - generic [ref=e109]:
+        - generic [ref=e110]:
+          - heading "最近编辑的生命" [level=2] [ref=e113]
+          - generic [ref=e114]:
+            - button "极 极光 Aurora 擅长稳定陪伴与夜间长对话的数字生命。 已发布 2026/4/21 08:00:00" [ref=e115] [cursor=pointer]:
+              - generic [ref=e116]: 极
+              - generic [ref=e117]:
+                - paragraph [ref=e118]: 极光 Aurora
+                - paragraph [ref=e119]: 擅长稳定陪伴与夜间长对话的数字生命。
+              - generic [ref=e120]:
+                - generic [ref=e121]: 已发布
+                - generic [ref=e122]: 2026/4/21 08:00:00
+            - button "森 森语 Mori 偏观察型、节奏克制、适合轻量关系维护的数字生命。 已发布 2026/4/21 08:00:00" [ref=e123] [cursor=pointer]:
+              - generic [ref=e124]: 森
+              - generic [ref=e125]:
+                - paragraph [ref=e126]: 森语 Mori
+                - paragraph [ref=e127]: 偏观察型、节奏克制、适合轻量关系维护的数字生命。
+              - generic [ref=e128]:
+                - generic [ref=e129]: 已发布
+                - generic [ref=e130]: 2026/4/21 08:00:00
+        - generic [ref=e131]:
+          - heading "待发布生命" [level=2] [ref=e134]
+          - generic [ref=e135]: 当前没有待发布的生命草稿。
+      - generic [ref=e136]:
+        - heading "最新审计动态" [level=2] [ref=e139]
+        - list [ref=e141]:
+          - listitem [ref=e142]:
+            - generic [ref=e144]:
+              - generic [ref=e145]:
+                - paragraph [ref=e146]: 登录后台
+                - generic [ref=e147]: 后台账号
+              - paragraph [ref=e148]: admin-default / 2026/4/24 14:29:42
+              - paragraph [ref=e149]: 后台管理员登录
+          - listitem [ref=e150]:
+            - generic [ref=e152]:
+              - generic [ref=e153]:
+                - paragraph [ref=e154]: 登录后台
+                - generic [ref=e155]: 后台账号
+              - paragraph [ref=e156]: admin-default / 2026/4/24 14:09:06
+              - paragraph [ref=e157]: 后台管理员登录
+          - listitem [ref=e158]:
+            - generic [ref=e160]:
+              - generic [ref=e161]:
+                - paragraph [ref=e162]: 登录后台
+                - generic [ref=e163]: 后台账号
+              - paragraph [ref=e164]: admin-default / 2026/4/24 10:25:12
+              - paragraph [ref=e165]: 后台管理员登录
+          - listitem [ref=e166]:
+            - generic [ref=e168]:
+              - generic [ref=e169]:
+                - paragraph [ref=e170]: 更新
+                - generic [ref=e171]: 生命待发布包
+              - paragraph [ref=e172]: admin-default / 2026/4/23 18:12:23
+              - paragraph [ref=e173]: 从发布中心生成生命待发布包。
+          - listitem [ref=e174]:
+            - generic [ref=e176]:
+              - generic [ref=e177]:
+                - paragraph [ref=e178]: 更新
+                - generic [ref=e179]: 生命待发布包
+              - paragraph [ref=e180]: admin-default / 2026/4/23 18:09:05
+              - paragraph [ref=e181]: 从发布中心生成生命待发布包。
+          - listitem [ref=e182]:
+            - generic [ref=e184]:
+              - generic [ref=e185]:
+                - paragraph [ref=e186]: 更新
+                - generic [ref=e187]: 生命待发布包
+              - paragraph [ref=e188]: admin-default / 2026/4/23 17:51:47
+              - paragraph [ref=e189]: 从发布中心生成生命待发布包。

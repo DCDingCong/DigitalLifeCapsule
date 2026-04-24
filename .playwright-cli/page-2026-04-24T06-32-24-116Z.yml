@@ -1,0 +1,124 @@
+- main [ref=e190]:
+  - complementary [ref=e191]:
+    - generic [ref=e195]:
+      - paragraph [ref=e196]: Life Studio
+      - paragraph [ref=e197]: 数字生命正式后台
+    - navigation [ref=e198]:
+      - generic [ref=e199]:
+        - paragraph [ref=e201]: 总览
+        - button "控制台" [ref=e203] [cursor=pointer]:
+          - generic [ref=e205]: 控制台
+      - generic [ref=e206]:
+        - paragraph [ref=e208]: 生命工作台
+        - generic [ref=e209]:
+          - button "生命管理" [ref=e210] [cursor=pointer]:
+            - generic [ref=e212]: 生命管理
+          - button "共享记忆" [ref=e213] [cursor=pointer]:
+            - generic [ref=e215]: 共享记忆
+          - button "用户关系" [ref=e216] [cursor=pointer]:
+            - generic [ref=e218]: 用户关系
+          - button "会话与主动消息" [ref=e219] [cursor=pointer]:
+            - generic [ref=e221]: 会话与主动消息
+      - generic [ref=e222]:
+        - paragraph [ref=e224]: 配置与发布
+        - generic [ref=e225]:
+          - button "配置中台" [ref=e226] [cursor=pointer]:
+            - generic [ref=e228]: 配置中台
+          - button "发布中心" [ref=e229] [cursor=pointer]:
+            - generic [ref=e231]: 发布中心
+      - generic [ref=e232]:
+        - paragraph [ref=e234]: 安全与审计
+        - button "审计中心" [ref=e236] [cursor=pointer]:
+          - generic [ref=e238]: 审计中心
+    - button "A 后台管理员 admin / 后台管理员" [ref=e240] [cursor=pointer]:
+      - generic [ref=e241]: A
+      - generic [ref=e242]:
+        - paragraph [ref=e243]: 后台管理员
+        - paragraph [ref=e244]: admin / 后台管理员
+  - generic [ref=e250]:
+    - generic [ref=e251]:
+      - article [ref=e252]:
+        - generic [ref=e253]:
+          - generic [ref=e254]:
+            - paragraph [ref=e255]: Step 1
+            - heading "选定发布对象" [level=2] [ref=e256]
+            - paragraph [ref=e257]: 先选生命，再把当前草稿冻结成待发布包。这个动作完成后，右侧的差异工作区会被激活。
+          - generic [ref=e258]: 待发布 0
+        - generic [ref=e259]:
+          - generic [ref=e260]: 目标生命
+          - combobox "目标生命" [ref=e261]:
+            - option "极光 Aurora" [selected]
+            - option "森语 Mori"
+        - generic [ref=e262]:
+          - generic [ref=e263]:
+            - paragraph [ref=e264]: 极光 Aurora
+            - paragraph [ref=e265]: 擅长稳定陪伴与夜间长对话的数字生命。
+          - generic [ref=e266]:
+            - generic [ref=e267]: 已发布
+            - generic [ref=e268]: 在线中
+        - generic [ref=e269]:
+          - generic [ref=e270]: 生成待发布包后，右侧差异工作区和发布决策会从待命态切换为激活态。
+          - generic [ref=e271]:
+            - button "生成待发布包" [ref=e272] [cursor=pointer]
+            - button "返回生命详情" [ref=e273] [cursor=pointer]
+      - article [ref=e274]:
+        - generic [ref=e276]:
+          - paragraph [ref=e277]: Step 2
+          - heading "前置校验" [level=2] [ref=e278]
+          - paragraph [ref=e279]: 这里先完成草稿层面的可发布检查，不再重复提示“先生成待发布包”。
+        - generic [ref=e280]:
+          - generic [ref=e283]:
+            - paragraph [ref=e284]: 共享记忆摘要
+            - paragraph [ref=e285]: 没有摘要时，发布中心不会放行正式发布。
+          - generic [ref=e288]:
+            - paragraph [ref=e289]: 共享记忆正文
+            - paragraph [ref=e290]: 共享记忆正文会进入发布整包与预览链路。
+          - generic [ref=e293]:
+            - paragraph [ref=e294]: 目标生命
+            - paragraph [ref=e295]: 至少需要选择一个明确的生命工作区。
+        - generic [ref=e296]:
+          - paragraph [ref=e297]: 当前草稿检查
+          - paragraph [ref=e298]: 草稿校验已通过，可以生成待发布包并激活右侧工作区。
+          - paragraph [ref=e299]: 共享记忆摘要：夜间稳定陪伴设定； 共享记忆正文：32 字
+    - generic [ref=e300]:
+      - generic [ref=e301]:
+        - generic [ref=e303]:
+          - paragraph [ref=e304]: Step 3
+          - heading "差异工作区" [level=2] [ref=e305]
+          - paragraph [ref=e306]: 先看版本摘要，再在双栏里核对线上版本与待发布包的真实差异。整个工作区会在生成待发布包后激活。
+        - generic [ref=e307]:
+          - generic [ref=e308]:
+            - paragraph [ref=e309]: 右侧工作区待激活
+            - paragraph [ref=e310]: 点击左侧“生成待发布包”后，这里会切换成可核对的版本摘要与双栏差异视图。
+          - generic [ref=e311]:
+            - generic [ref=e312]:
+              - generic [ref=e313]: "1"
+              - generic [ref=e314]:
+                - strong [ref=e315]: 生成待发布包
+                - paragraph [ref=e316]: 把当前草稿冻结成一个可核对、可追踪的发布版本。
+            - generic [ref=e317]:
+              - generic [ref=e318]: "2"
+              - generic [ref=e319]:
+                - strong [ref=e320]: 核对版本差异
+                - paragraph [ref=e321]: 确认线上版本与待发布包之间的新增、删除和替换内容。
+            - generic [ref=e322]:
+              - generic [ref=e323]: "3"
+              - generic [ref=e324]:
+                - strong [ref=e325]: 执行正式发布
+                - paragraph [ref=e326]: 确认无误后，再进入下方的发布决策卡片完成正式发布。
+      - complementary [ref=e327]:
+        - generic [ref=e328]:
+          - paragraph [ref=e329]: Step 4
+          - heading "发布决策" [level=2] [ref=e330]
+          - paragraph [ref=e331]: 请先在左侧生成待发布包，右侧差异工作区会随即激活。
+        - generic [ref=e332]:
+          - generic [ref=e333]:
+            - generic [ref=e334]: 目标生命
+            - strong [ref=e335]: 极光 Aurora
+          - generic [ref=e336]:
+            - generic [ref=e337]: 待发布包
+            - strong [ref=e338]: 尚未生成
+          - generic [ref=e339]:
+            - generic [ref=e340]: 当前在线状态
+            - strong [ref=e341]: 在线中
+        - button "正式发布" [disabled] [ref=e342]

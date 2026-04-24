@@ -1,0 +1,38 @@
+- main [ref=e3]:
+  - complementary [ref=e4]:
+    - generic [ref=e8]:
+      - paragraph [ref=e9]: Life Studio
+      - paragraph [ref=e10]: 数字生命正式后台
+    - navigation [ref=e11]:
+      - generic [ref=e12]:
+        - paragraph [ref=e14]: 总览
+        - button "控制台" [ref=e16] [cursor=pointer]:
+          - generic [ref=e18]: 控制台
+      - generic [ref=e19]:
+        - paragraph [ref=e21]: 生命工作台
+        - generic [ref=e22]:
+          - button "生命管理" [ref=e23] [cursor=pointer]:
+            - generic [ref=e25]: 生命管理
+          - button "共享记忆" [ref=e26] [cursor=pointer]:
+            - generic [ref=e28]: 共享记忆
+          - button "用户关系" [ref=e29] [cursor=pointer]:
+            - generic [ref=e31]: 用户关系
+          - button "会话与主动消息" [ref=e32] [cursor=pointer]:
+            - generic [ref=e34]: 会话与主动消息
+      - generic [ref=e35]:
+        - paragraph [ref=e37]: 配置与发布
+        - generic [ref=e38]:
+          - button "配置中台" [ref=e39] [cursor=pointer]:
+            - generic [ref=e41]: 配置中台
+          - button "发布中心" [ref=e42] [cursor=pointer]:
+            - generic [ref=e44]: 发布中心
+      - generic [ref=e45]:
+        - paragraph [ref=e47]: 安全与审计
+        - button "审计中心" [ref=e49] [cursor=pointer]:
+          - generic [ref=e51]: 审计中心
+    - button "A 后台管理员 admin / 后台管理员" [ref=e53] [cursor=pointer]:
+      - generic [ref=e54]: A
+      - generic [ref=e55]:
+        - paragraph [ref=e56]: 后台管理员
+        - paragraph [ref=e57]: admin / 后台管理员
+  - generic [ref=e62]: 正在加载发布中心...

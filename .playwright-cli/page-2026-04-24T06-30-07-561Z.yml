@@ -1,0 +1,14 @@
+- main [ref=e3]:
+  - generic [ref=e5]:
+    - paragraph [ref=e6]: Life Studio
+    - heading "后台管理员登录" [level=1] [ref=e7]
+    - paragraph [ref=e8]: 从这里进入正式后台，完成生命创建、配置中台维护、真实预览、发布与回滚。
+    - generic [ref=e9]:
+      - generic [ref=e10]:
+        - generic [ref=e11]: 管理员账号
+        - textbox "管理员账号" [ref=e12]: admin
+      - generic [ref=e13]:
+        - generic [ref=e14]: 管理员密码
+        - textbox "管理员密码" [ref=e15]: ChangeMe123!
+      - button "进入后台" [ref=e17] [cursor=pointer]
+    - paragraph [ref=e18]: "默认演示账号：`admin` / `ChangeMe123!`"
