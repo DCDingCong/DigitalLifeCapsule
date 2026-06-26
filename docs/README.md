@@ -30,5 +30,6 @@
 - [项目 Agent 规范](../AGENTS.md)
 - [写作与生成规范](./process/writing-and-generation-policy.md)
 - [仓库布局说明](./process/repo-layout.md)
+- [首版产品收敛与开源竞品分析](./prd/056-first-release-product-convergence.md)
 - [技术栈参考 ADR](./adr/0003-reference-airi-stack-and-capabilities.md)
 - [技术规格文档](./tech/README.md)
